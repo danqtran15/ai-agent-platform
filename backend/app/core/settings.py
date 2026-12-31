@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     log_root: Path = PROJECT_ROOT / "logs"
 
     # Safety controls
+    retry_base_delay: int = Field(default=30, ge=1)
+    retry_max_delay: int = Field(default=300, ge=1)
+
     automatic_execution_enabled: bool = False
 
     # Logging
