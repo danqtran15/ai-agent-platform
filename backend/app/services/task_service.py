@@ -19,6 +19,13 @@ from backend.app.models.enums import (
 )
 
 
+from backend.app.services.retry_guard import (
+    RetryGuardError,
+    validate_previous_execution,
+    validate_manual_retry,
+)
+
+
 class TaskError(ValueError):
     pass
 
@@ -174,6 +181,19 @@ async def assign_task(
         agent_id,
     )
 
+    try:
+        await validate_previous_execution(
+            session,
+            task,
+        )
+    except RetryGuardError as exc:
+        raise TaskError(str(exc)) from exc
+
+    if task.next_retry_at is not None:
+        raise TaskError(
+            "Cannot reassign a task with a scheduled retry"
+        )
+
     task.assigned_agent_id = agent_id
 
     session.add(
@@ -225,8 +245,13 @@ async def transition_task(
             task.assigned_agent_id,
         )
 
-        if task.attempt_count >= task.max_retries + 1:
-            raise TaskError("Retry limit reached")
+        try:
+            await validate_manual_retry(
+                session,
+                task,
+            )
+        except RetryGuardError as exc:
+            raise TaskError(str(exc)) from exc
 
     if target == TaskStatus.RUNNING:
         raise TaskTransitionError(
@@ -248,6 +273,7 @@ async def transition_task(
         )
 
     task.status = target
+    task.next_retry_at = None
 
     task.blocked_reason = (
         reason if target == TaskStatus.BLOCKED else None
