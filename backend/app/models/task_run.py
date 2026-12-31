@@ -9,6 +9,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy import Boolean
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.database.connection import Base
@@ -120,6 +121,24 @@ class TaskRun(Base):
     )
 
     finished_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
+    failure_category: Mapped[str | None] = mapped_column(
+        String(30),
+        nullable=True,
+    )
+
+    execution_stopped: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default="0",
+        nullable=False,
+    )
+
+    retry_evaluated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
     )

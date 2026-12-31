@@ -150,3 +150,10 @@ class Task(Base):
         onupdate=utc_now,
         nullable=False,
     )
+
+
+    next_retry_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        index=True,
+    )
