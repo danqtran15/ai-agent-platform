@@ -169,3 +169,205 @@ async def inspect_running_tasks(
         )
 
     return candidates
+
+
+async def recover_interrupted_task(
+    session: AsyncSession,
+    project_id: str,
+    task_id: str,
+    expected_attempt: int,
+    *,
+    execution_stopped: bool,
+    reason: str,
+) -> RecoveryState:
+    from sqlalchemy import text
+
+    from backend.app.models import ActivityLog
+    from backend.app.models.common import utc_now
+    from backend.app.models.enums import ActivityLevel
+    from backend.app.core.retry_policy import (
+        FailureCategory,
+        evaluate_retry,
+    )
+
+    if execution_stopped is not True:
+        raise RecoveryError(
+            "Worker termination must be confirmed"
+        )
+
+    if not reason.strip():
+        raise RecoveryError(
+            "Recovery reason is required"
+        )
+
+    if expected_attempt < 1:
+        raise RecoveryError(
+            "Invalid expected attempt number"
+        )
+
+    if session.in_transaction():
+        raise RecoveryError(
+            "Recovery requires a fresh session"
+        )
+
+    if session.get_bind().dialect.name != "sqlite":
+        raise RecoveryError(
+            "Current recovery service requires SQLite"
+        )
+
+    try:
+        await session.execute(
+            text("BEGIN IMMEDIATE")
+        )
+
+        task = await session.get(Task, task_id)
+
+        if task is None or task.project_id != project_id:
+            raise RecoveryError("Task does not exist")
+
+        if task.status != TaskStatus.RUNNING:
+            raise RecoveryError("Task is not running")
+
+        if task.attempt_count != expected_attempt:
+            raise RecoveryError(
+                "Execution attempt has changed"
+            )
+
+        if (
+            task.assigned_agent_id is None
+            or task.started_at is None
+        ):
+            raise RecoveryError(
+                "Invalid task claim metadata"
+            )
+
+        runs = list(
+            (
+                await session.scalars(
+                    select(TaskRun).where(
+                        TaskRun.project_id == project_id,
+                        TaskRun.task_id == task_id,
+                        TaskRun.status == TaskRunStatus.RUNNING,
+                    )
+                )
+            ).all()
+        )
+
+        run = await session.scalar(
+            select(TaskRun).where(
+                TaskRun.project_id == project_id,
+                TaskRun.task_id == task_id,
+                TaskRun.attempt_number == expected_attempt,
+            )
+        )
+
+        if any(
+            item.attempt_number != expected_attempt
+            for item in runs
+        ):
+            raise RecoveryError(
+                "Another execution attempt remains active"
+            )
+
+        now = utc_now()
+
+        task.status = TaskStatus.FAILED
+        task.error_message = reason
+        task.blocked_reason = None
+        task.completed_at = now
+        task.next_retry_at = None
+        task.result = None
+
+        if run is None:
+            state = RecoveryState.CLAIM_WITHOUT_RUN
+
+            # No execution record exists. Preserve the
+            # consumed attempt and require investigation.
+            retry_scheduled = False
+
+        else:
+            if run.status != TaskRunStatus.RUNNING:
+                raise RecoveryError(
+                    "Execution is already finalized"
+                )
+
+            if run.agent_id != task.assigned_agent_id:
+                raise RecoveryError(
+                    "Execution assignment does not match"
+                )
+
+            agent_session = await session.get(
+                AgentSession,
+                run.session_id,
+            )
+
+            if (
+                agent_session is None
+                or agent_session.project_id != project_id
+                or agent_session.agent_id != run.agent_id
+                or agent_session.status != SessionStatus.ACTIVE
+            ):
+                raise RecoveryError(
+                    "Inconsistent agent session"
+                )
+
+            run.status = TaskRunStatus.INTERRUPTED
+            run.execution_stopped = True
+            run.failure_category = (
+                FailureCategory.INTERRUPTED.value
+            )
+            run.finished_at = now
+            run.error_message = reason
+            run.retry_evaluated_at = now
+
+            agent_session.status = SessionStatus.FAILED
+            agent_session.last_active_at = now
+            agent_session.closed_at = now
+
+            decision = evaluate_retry(
+                status=task.status,
+                attempt_count=task.attempt_count,
+                max_retries=task.max_retries,
+                failure_category=FailureCategory.INTERRUPTED,
+                execution_stopped=True,
+                finished_at=now,
+            )
+
+            task.next_retry_at = decision.retry_at
+            retry_scheduled = decision.should_retry
+
+            state = RecoveryState.EXECUTION_STOPPED
+
+        session.add(
+            ActivityLog(
+                project_id=project_id,
+                task_id=task.id,
+                agent_id=task.assigned_agent_id,
+                level=ActivityLevel.WARNING,
+                event_type="recovery.completed",
+                source="recovery_service",
+                message="Interrupted task recovered",
+                details={
+                    "attempt": expected_attempt,
+                    "recovery_state": state.value,
+                    "run_id": run.id if run else None,
+                    "execution_stopped": True,
+                    "reason": reason,
+                    "retry_scheduled": retry_scheduled,
+                    "next_retry_at": (
+                        task.next_retry_at.isoformat()
+                        if task.next_retry_at
+                        else None
+                    ),
+                },
+            )
+        )
+
+        await session.flush()
+        await session.commit()
+
+        return state
+
+    except BaseException:
+        await session.rollback()
+        raise
