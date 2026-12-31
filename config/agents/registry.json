@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "common_instructions": "common.md",
+  "agents": [
+    {
+      "role": "project_manager",
+      "name": "Project Manager",
+      "instructions_file": "project_manager.md",
+      "sandbox_mode": "read-only",
+      "model": null,
+      "enabled": true
+    },
+    {
+      "role": "backend",
+      "name": "Backend Developer",
+      "instructions_file": "backend.md",
+      "sandbox_mode": "workspace-write",
+      "model": null,
+      "enabled": true
+    },
+    {
+      "role": "frontend",
+      "name": "Frontend Developer",
+      "instructions_file": "frontend.md",
+      "sandbox_mode": "workspace-write",
+      "model": null,
+      "enabled": true
+    },
+    {
+      "role": "tester",
+      "name": "Tester",
+      "instructions_file": "tester.md",
+      "sandbox_mode": "workspace-write",
+      "model": null,
+      "enabled": true
+    },
+    {
+      "role": "reviewer",
+      "name": "Reviewer",
+      "instructions_file": "reviewer.md",
+      "sandbox_mode": "read-only",
+      "model": null,
+      "enabled": true
+    }
+  ]
+}
