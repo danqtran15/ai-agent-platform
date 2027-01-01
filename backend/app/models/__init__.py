@@ -21,3 +21,5 @@ __all__ = [
     "TokenUsage",
     "ActivityLog",
 ]
+
+from backend.app.models.project_plan import ProjectPlanRecord
