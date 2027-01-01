@@ -63,7 +63,7 @@ async def schedule_retry(
         failure_category
     )
 
-    if not execution_stopped:
+    if execution_stopped is not True:
         raise RetryError(
             "Previous execution must be confirmed stopped"
         )
@@ -105,6 +105,11 @@ async def schedule_retry(
                 "Execution outcome is not eligible"
             )
 
+        if not run.execution_stopped:
+            raise RetryError(
+                "Execution termination is not recorded"
+            )
+
         if run.retry_evaluated_at is not None:
             raise RetryError(
                 "Retry has already been evaluated"
@@ -125,7 +130,6 @@ async def schedule_retry(
         )
 
         run.failure_category = failure_category.value
-        run.execution_stopped = execution_stopped
         run.retry_evaluated_at = utc_now()
 
         task.next_retry_at = decision.retry_at

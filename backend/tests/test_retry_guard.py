@@ -40,9 +40,16 @@ from backend.tests.test_retry_service import (
 async def test_manual_retry_requires_stopped_execution(
     sessions, enable_execution
 ):
-    project_id, _, task_id, _ = (
+    project_id, _, task_id, run_id = (
         await prepare_failed_execution(sessions)
     )
+
+    # Simulate a legacy execution without recorded
+    # termination confirmation.
+    async with sessions() as session:
+        run = await session.get(TaskRun, run_id)
+        run.execution_stopped = False
+        await session.commit()
 
     async with sessions() as session:
         with pytest.raises(
@@ -222,9 +229,16 @@ async def test_manual_retry_rejects_unsafe_failure(
 async def test_reassignment_requires_termination(
     sessions, enable_execution
 ):
-    project_id, agent_id, task_id, _ = (
+    project_id, agent_id, task_id, run_id = (
         await prepare_failed_execution(sessions)
     )
+
+    # Simulate a legacy execution without recorded
+    # termination confirmation.
+    async with sessions() as session:
+        run = await session.get(TaskRun, run_id)
+        run.execution_stopped = False
+        await session.commit()
 
     async with sessions() as session:
         with pytest.raises(
@@ -297,3 +311,76 @@ async def test_cancellation_clears_retry_timestamp(
 
         assert run.execution_stopped
         assert run.retry_evaluated_at is not None
+
+
+@pytest.mark.asyncio
+async def test_retry_requires_persisted_termination(
+    sessions, enable_execution
+):
+    from backend.app.services.retry_service import (
+        RetryError,
+    )
+
+    project_id, _, task_id, run_id = (
+        await prepare_failed_execution(sessions)
+    )
+
+    async with sessions() as session:
+        run = await session.get(TaskRun, run_id)
+        run.execution_stopped = False
+        await session.commit()
+
+    async with sessions() as session:
+        with pytest.raises(
+            RetryError,
+            match="termination is not recorded",
+        ):
+            await schedule_retry(
+                session,
+                project_id,
+                run_id,
+                FailureCategory.TRANSIENT,
+                execution_stopped=True,
+            )
+
+    async with sessions() as session:
+        task = await session.get(Task, task_id)
+        run = await session.get(TaskRun, run_id)
+
+        assert task.status == TaskStatus.FAILED
+        assert task.next_retry_at is None
+        assert run.execution_stopped is False
+        assert run.retry_evaluated_at is None
+
+
+@pytest.mark.asyncio
+async def test_manual_retry_requires_failure_evaluation(
+    sessions, enable_execution
+):
+    project_id, _, task_id, run_id = (
+        await prepare_failed_execution(sessions)
+    )
+
+    async with sessions() as session:
+        run = await session.get(TaskRun, run_id)
+
+        assert run.execution_stopped is True
+        assert run.retry_evaluated_at is None
+
+    async with sessions() as session:
+        with pytest.raises(
+            TaskError,
+            match="failure has not been evaluated",
+        ):
+            await transition_task(
+                session,
+                project_id,
+                task_id,
+                TaskStatus.QUEUED,
+            )
+
+    async with sessions() as session:
+        task = await session.get(Task, task_id)
+
+        assert task.status == TaskStatus.FAILED
+        assert task.next_retry_at is None

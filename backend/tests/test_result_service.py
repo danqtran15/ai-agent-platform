@@ -146,6 +146,7 @@ async def test_execution_outcomes(
                 else "Test outcome reason"
             ),
             codex_turn_id="test-turn-001",
+            execution_stopped=True,
         )
 
         assert result.status == expected_run
@@ -201,6 +202,7 @@ async def test_duplicate_finalization(
             project_id,
             run_id,
             ExecutionOutcome.SUCCESS,
+            execution_stopped=True,
         )
 
     async with sessions() as session:
@@ -213,6 +215,7 @@ async def test_duplicate_finalization(
                 project_id,
                 run_id,
                 ExecutionOutcome.SUCCESS,
+                execution_stopped=True,
             )
 
 
@@ -231,6 +234,7 @@ async def test_missing_failure_reason(
                 project_id,
                 run_id,
                 ExecutionOutcome.FAILURE,
+                execution_stopped=True,
             )
 
     async with sessions() as session:
@@ -260,6 +264,7 @@ async def test_cross_project_finalization(
                 other_project,
                 run_id,
                 ExecutionOutcome.SUCCESS,
+                execution_stopped=True,
             )
 
     async with sessions() as session:
@@ -295,6 +300,7 @@ async def test_agent_available_after_execution(
             project_id,
             run_id,
             ExecutionOutcome.SUCCESS,
+            execution_stopped=True,
         )
 
     async with sessions() as session:
@@ -320,6 +326,7 @@ async def test_concurrent_finalization(
                     project_id,
                     run_id,
                     ExecutionOutcome.SUCCESS,
+                    execution_stopped=True,
                 )
                 return True
             except ExecutionError:
@@ -357,4 +364,5 @@ async def test_stale_attempt_rejected(
                 project_id,
                 run_id,
                 ExecutionOutcome.SUCCESS,
+                execution_stopped=True,
             )

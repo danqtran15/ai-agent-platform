@@ -66,8 +66,15 @@ async def finalize_execution(
     response: str = "",
     reason: str | None = None,
     codex_turn_id: str | None = None,
+    *,
+    execution_stopped: bool,
 ) -> TaskRun:
     outcome = ExecutionOutcome(outcome)
+
+    if execution_stopped is not True:
+        raise ExecutionError(
+            "Execution termination must be confirmed"
+        )
 
     if session.in_transaction():
         raise ExecutionError(
@@ -143,6 +150,7 @@ async def finalize_execution(
         run_status, task_status = OUTCOME_MAPPING[outcome]
         now = utc_now()
 
+        run.execution_stopped = True
         run.status = run_status
         run.response = response
         run.finished_at = now
@@ -161,6 +169,7 @@ async def finalize_execution(
             run.codex_turn_id = codex_turn_id
 
         task.status = task_status
+        task.next_retry_at = None
         task.result = response
 
         task.error_message = (
@@ -218,6 +227,7 @@ async def finalize_execution(
                     "run_id": run.id,
                     "attempt": run.attempt_number,
                     "outcome": outcome.value,
+                    "execution_stopped": True,
                     "run_status": run_status.value,
                     "task_status": task_status.value,
                 },

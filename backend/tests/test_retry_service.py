@@ -56,6 +56,7 @@ async def prepare_failed_execution(sessions):
             run_id,
             ExecutionOutcome.FAILURE,
             reason="Temporary connection failure",
+            execution_stopped=True,
         )
 
     return project_id, agent_id, task_id, run_id
@@ -225,7 +226,7 @@ async def test_unconfirmed_termination(
         run = await session.get(TaskRun, run_id)
 
         assert task.next_retry_at is None
-        assert not run.execution_stopped
+        assert run.execution_stopped is True
         assert run.retry_evaluated_at is None
 
 
