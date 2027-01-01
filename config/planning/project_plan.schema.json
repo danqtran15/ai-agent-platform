@@ -1,0 +1,259 @@
+{
+  "$defs": {
+    "AgentRole": {
+      "enum": [
+        "project_manager",
+        "backend",
+        "frontend",
+        "tester",
+        "reviewer"
+      ],
+      "title": "AgentRole",
+      "type": "string"
+    },
+    "ClarificationCategory": {
+      "enum": [
+        "requirement",
+        "architecture",
+        "security",
+        "permission",
+        "cost",
+        "external_dependency"
+      ],
+      "title": "ClarificationCategory",
+      "type": "string"
+    },
+    "ClarificationRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "reference_id": {
+          "maxLength": 50,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "title": "Reference Id",
+          "type": "string"
+        },
+        "category": {
+          "$ref": "#/$defs/ClarificationCategory"
+        },
+        "question": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Question",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "recommendation": {
+          "maxLength": 2000,
+          "title": "Recommendation",
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Options",
+          "type": "array"
+        }
+      },
+      "required": [
+        "reference_id",
+        "category",
+        "question",
+        "reason",
+        "recommendation",
+        "options"
+      ],
+      "title": "ClarificationRequest",
+      "type": "object"
+    },
+    "PlanAssumption": {
+      "additionalProperties": false,
+      "properties": {
+        "assumption": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Assumption",
+          "type": "string"
+        },
+        "rationale": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Rationale",
+          "type": "string"
+        }
+      },
+      "required": [
+        "assumption",
+        "rationale"
+      ],
+      "title": "PlanAssumption",
+      "type": "object"
+    },
+    "PlanStatus": {
+      "enum": [
+        "ready",
+        "needs_clarification"
+      ],
+      "title": "PlanStatus",
+      "type": "string"
+    },
+    "PlannedTask": {
+      "additionalProperties": false,
+      "properties": {
+        "reference_id": {
+          "maxLength": 50,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "title": "Reference Id",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 250,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 5000,
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "instructions": {
+          "maxLength": 15000,
+          "minLength": 1,
+          "title": "Instructions",
+          "type": "string"
+        },
+        "assigned_role": {
+          "$ref": "#/$defs/AgentRole"
+        },
+        "priority": {
+          "$ref": "#/$defs/TaskPriority"
+        },
+        "acceptance_criteria": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 30,
+          "minItems": 1,
+          "title": "Acceptance Criteria",
+          "type": "array"
+        },
+        "dependencies": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Dependencies",
+          "type": "array"
+        }
+      },
+      "required": [
+        "reference_id",
+        "title",
+        "description",
+        "instructions",
+        "assigned_role",
+        "priority",
+        "acceptance_criteria",
+        "dependencies"
+      ],
+      "title": "PlannedTask",
+      "type": "object"
+    },
+    "TaskPriority": {
+      "enum": [
+        "low",
+        "normal",
+        "high",
+        "critical"
+      ],
+      "title": "TaskPriority",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "pattern": "^1\\.0$",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/PlanStatus"
+    },
+    "summary": {
+      "maxLength": 5000,
+      "minLength": 1,
+      "title": "Summary",
+      "type": "string"
+    },
+    "objectives": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 30,
+      "minItems": 1,
+      "title": "Objectives",
+      "type": "array"
+    },
+    "assumptions": {
+      "items": {
+        "$ref": "#/$defs/PlanAssumption"
+      },
+      "maxItems": 30,
+      "title": "Assumptions",
+      "type": "array"
+    },
+    "architecture": {
+      "maxLength": 10000,
+      "title": "Architecture",
+      "type": "string"
+    },
+    "clarifications": {
+      "items": {
+        "$ref": "#/$defs/ClarificationRequest"
+      },
+      "maxItems": 20,
+      "title": "Clarifications",
+      "type": "array"
+    },
+    "tasks": {
+      "items": {
+        "$ref": "#/$defs/PlannedTask"
+      },
+      "maxItems": 100,
+      "title": "Tasks",
+      "type": "array"
+    },
+    "success_criteria": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 30,
+      "title": "Success Criteria",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "status",
+    "summary",
+    "objectives",
+    "assumptions",
+    "architecture",
+    "clarifications",
+    "tasks",
+    "success_criteria"
+  ],
+  "title": "ProjectPlan",
+  "type": "object"
+}
