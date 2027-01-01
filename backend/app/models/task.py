@@ -29,6 +29,24 @@ class Task(Base):
 
     __table_args__ = (
         ForeignKeyConstraint(
+            ["project_id", "plan_id"],
+            ["project_plans.project_id", "project_plans.id"],
+            name="fk_task_project_plan",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "plan_id",
+            "plan_task_reference",
+            name="uq_task_plan_reference",
+        ),
+        CheckConstraint(
+            "(plan_id IS NULL AND plan_task_reference IS NULL) "
+            "OR (plan_id IS NOT NULL "
+            "AND plan_task_reference IS NOT NULL "
+            "AND length(plan_task_reference) BETWEEN 1 AND 50)",
+            name="ck_task_plan_reference_pair",
+        ),
+        ForeignKeyConstraint(
             ["project_id", "assigned_agent_id"],
             ["agents.project_id", "agents.id"],
             name="fk_task_project_agent",
@@ -156,4 +174,15 @@ class Task(Base):
         DateTime(timezone=True),
         nullable=True,
         index=True,
+    )
+
+    plan_id: Mapped[str | None] = mapped_column(
+        String(36),
+        nullable=True,
+        index=True,
+    )
+
+    plan_task_reference: Mapped[str | None] = mapped_column(
+        String(50),
+        nullable=True,
     )

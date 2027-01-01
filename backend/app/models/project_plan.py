@@ -6,9 +6,11 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Integer,
+    Index,
     JSON,
     String,
     UniqueConstraint,
+    text,
 )
 
 from sqlalchemy.orm import Mapped, mapped_column
@@ -25,6 +27,21 @@ class ProjectPlanRecord(Base):
     __tablename__ = "project_plans"
 
     __table_args__ = (
+        UniqueConstraint(
+            "project_id",
+            "id",
+            name="uq_project_plan_project_id",
+        ),
+        Index(
+            "uq_project_plans_delegated_project",
+            "project_id",
+            unique=True,
+            sqlite_where=text("delegated_at IS NOT NULL"),
+        ),
+        CheckConstraint(
+            "delegated_at IS NULL OR status = 'ready'",
+            name="ck_project_plan_delegated_ready",
+        ),
         UniqueConstraint(
             "project_id",
             "version",
@@ -116,4 +133,9 @@ class ProjectPlanRecord(Base):
         DateTime(timezone=True),
         default=utc_now,
         nullable=False,
+    )
+
+    delegated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
