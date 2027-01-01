@@ -60,6 +60,24 @@ class Settings(BaseSettings):
     retry_base_delay: int = Field(default=30, ge=1)
     retry_max_delay: int = Field(default=300, ge=1)
 
+    scheduler_poll_interval: float = Field(
+        default=5.0,
+        ge=0.1,
+        le=300.0,
+    )
+
+    scheduler_shutdown_timeout: int = Field(
+        default=30,
+        ge=1,
+        le=600,
+    )
+
+    scheduler_retry_batch_size: int = Field(
+        default=100,
+        ge=1,
+        le=1000,
+    )
+
     automatic_execution_enabled: bool = False
 
     # Logging
