@@ -1,0 +1,106 @@
+# Scheduler Architecture
+
+## Purpose
+
+The scheduler coordinates persistent task execution,
+retry scheduling, worker capacity, and shutdown.
+
+It does not make project planning decisions.
+
+## Components
+
+- claim_service: Atomic task reservation.
+- queue_service: Task eligibility and priority.
+- execution_service: Agent sessions and task runs.
+- result_service: Confirmed execution finalization.
+- retry_service: Persistent retry scheduling.
+- retry_guard: Manual retry protection.
+- recovery_service: Interrupted execution recovery.
+- scheduler: Continuous polling and worker dispatch.
+
+## Default configuration
+
+- Automatic execution: disabled.
+- Maximum concurrent agents: 2.
+- Polling interval: 5 seconds.
+- Graceful shutdown timeout: 30 seconds.
+- Retry release batch size: 100.
+- Initial retry delay: 30 seconds.
+- Maximum retry delay: 300 seconds.
+
+## Task execution lifecycle
+
+1. An eligible task enters the persistent queue.
+2. The scheduler releases any due retries.
+3. The claim service atomically reserves a task.
+4. The scheduler dispatches a worker.
+5. The worker registers an agent session.
+6. The worker creates an execution record.
+7. The worker performs the assigned task.
+8. Execution termination must be confirmed.
+9. The result service finalizes the execution.
+10. Successful tasks enter review.
+11. Eligible failures may receive scheduled retries.
+
+## Safety invariants
+
+- Never bypass atomic task claiming.
+- Never exceed configured execution capacity.
+- Never intentionally execute multiple assignments
+  simultaneously for the same agent.
+- Never finalize execution without confirmed termination.
+- Never retry an execution whose termination is unknown.
+- Never infer termination from elapsed time alone.
+- Never automatically recover an unconfirmed execution.
+- Never release a reservation solely because a worker
+  crashed or a shutdown timeout elapsed.
+- Never bypass workspace validation.
+- Never enable automatic execution without authorization.
+
+## Shutdown behavior
+
+Stopping the scheduler prevents new dispatches.
+
+Existing workers receive a graceful completion period.
+
+If workers remain active after the shutdown timeout,
+their database reservations remain intact.
+
+A shutdown timeout does not prove that a worker or
+external process has terminated.
+
+## Failure handling
+
+Worker exceptions are logged.
+
+Unresolved execution reservations are retained for
+investigation and confirmed recovery.
+
+Transient scheduler cycle errors are logged, and
+the scheduler attempts subsequent polling cycles.
+
+## Verification
+
+The scheduler has been tested using simulated workers
+and isolated SQLite databases.
+
+Tests cover task dispatch, concurrency, retries,
+continuous polling, worker crashes, duplicate claims,
+execution disabling, and graceful shutdown.
+
+## Outstanding production requirements
+
+- Persistent worker ownership and fencing.
+- Independent subprocess termination verification.
+- Real Codex worker integration.
+- Isolated coding workspaces and Git worktrees.
+- Concurrent state-change protection.
+- Authorized independent task review.
+- Secret redaction and operational monitoring.
+- Safe service startup and shutdown integration.
+
+Simulated worker tests do not establish production
+readiness for unattended AI execution.
+
+Automatic execution must remain disabled until the
+required safeguards are implemented and verified.
