@@ -23,12 +23,16 @@ from backend.app.orchestrator.project_intake import (
     ProjectIntakeError,
     build_planning_context,
 )
-from backend.app.orchestrator.plan_persistence import (
-    calculate_context_hash,
+from backend.app.orchestrator.plan_records import (
     calculate_hash,
     calculate_plan_hash,
     get_latest_project_plan,
     get_project_plan,
+)
+from backend.app.orchestrator.plan_clarifications import ClarificationServiceError
+from backend.app.orchestrator.planning_history import (
+    calculate_planning_context_hash,
+    load_clarification_history,
 )
 from backend.app.services.task_service import create_task
 from backend.app.services.dependency_service import (
@@ -181,10 +185,11 @@ async def delegate_project_plan(
         except ProjectIntakeError as exc:
             raise PlanDelegationError(str(exc)) from exc
 
-        if (
-            calculate_context_hash(context)
-            != record.context_hash
-        ):
+        try:
+            history = await load_clarification_history(session, project_id, before_version=record.version)
+        except ClarificationServiceError as exc:
+            raise PlanDelegationError(str(exc)) from exc
+        if calculate_planning_context_hash(context, history) != record.context_hash:
             raise PlanDelegationError(
                 "Planning context changed; regenerate plan"
             )

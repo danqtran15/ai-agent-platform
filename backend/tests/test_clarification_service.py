@@ -35,12 +35,14 @@ from backend.app.orchestrator.clarification_service import (
 from backend.app.orchestrator.planning_models import (
     ProjectPlan,
 )
+from backend.app.orchestrator.plan_records import calculate_context_hash, calculate_plan_hash
 
 from backend.tests.test_task_service import sessions
 
 from backend.tests.test_plan_persistence import (
     prepare_context,
     save_plan,
+    valid_plan,
 )
 
 from backend.tests.test_plan_validator import (
@@ -73,16 +75,27 @@ def clarification_plan():
 
 async def prepare_clarification(sessions):
     context = await prepare_context(sessions)
-
     plan = clarification_plan()
-
-    record = await save_plan(
-        sessions,
-        context,
-        plan,
-    )
-
+    # Simulate a clarification plan stored before questions were written atomically.
+    record = await insert_legacy_plan(sessions, context, plan, version=1)
     return context, plan, record
+
+
+async def insert_legacy_plan(sessions, context, plan, *, version):
+    record = ProjectPlanRecord(
+        project_id=context.project_id,
+        manager_agent_id=context.project_manager.agent_id,
+        version=version,
+        status=plan.status.value,
+        schema_version=plan.schema_version,
+        content=plan.model_dump(mode="json"),
+        content_hash=calculate_plan_hash(plan),
+        context_hash=calculate_context_hash(context),
+    )
+    async with sessions() as session:
+        session.add(record)
+        await session.commit()
+    return record
 
 
 async def persist(sessions, context, record):
@@ -432,11 +445,7 @@ async def test_outdated_plan_rejected(sessions):
         update={"summary": "Revised clarification plan."}
     )
 
-    await save_plan(
-        sessions,
-        context,
-        revised,
-    )
+    await insert_legacy_plan(sessions, context, revised, version=2)
 
     with pytest.raises(
         ClarificationServiceError,
@@ -694,8 +703,8 @@ async def test_historical_question_access(sessions):
         sessions, context, record
     )
 
-    # Create a new plan version to exercise historical access.
-    newer = await save_plan(sessions, context)
+    # Exercise historical access for data previously permitted by the old service.
+    newer = await insert_legacy_plan(sessions, context, valid_plan(), version=2)
 
     assert newer.version > record.version
 

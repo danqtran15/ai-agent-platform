@@ -3,41 +3,20 @@ from dataclasses import dataclass
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.models import (
-    ActivityLog,
-    Approval,
-)
-
+from backend.app.models import ActivityLog
 from backend.app.models.common import utc_now
 from backend.app.models.enums import ApprovalStatus
-
-from backend.app.orchestrator.clarification_service import (
+from backend.app.orchestrator.clarification_service import load_current_clarification_plan
+from backend.app.orchestrator.plan_clarifications import (
+    MAX_RESPONSE_LENGTH as MAX_RESPONSE_LENGTH,
+    MAX_RESPONDER_LENGTH as MAX_RESPONDER_LENGTH,
+    ClarificationProgress as ClarificationProgress,
     ClarificationServiceError,
+    calculate_clarification_progress as calculate_clarification_progress,
     list_plan_clarifications,
-    load_current_clarification_plan,
     validate_clarification_mapping,
+    validate_response_text as validate_response_text,
 )
-
-
-MAX_RESPONSE_LENGTH = 10000
-MAX_RESPONDER_LENGTH = 100
-
-
-@dataclass(frozen=True)
-class ClarificationProgress:
-    question_count: int
-    pending_count: int
-    answered_count: int
-    cancelled_count: int
-
-    @property
-    def ready_to_replan(self) -> bool:
-        return (
-            self.question_count > 0
-            and self.answered_count == self.question_count
-            and self.pending_count == 0
-            and self.cancelled_count == 0
-        )
 
 
 @dataclass(frozen=True)
@@ -54,105 +33,6 @@ class ClarificationResponseResult:
     @property
     def ready_to_replan(self) -> bool:
         return self.progress.ready_to_replan
-
-
-def validate_response_text(
-    response: str,
-    resolved_by: str,
-) -> tuple[str, str]:
-
-    if not isinstance(response, str):
-        raise ClarificationServiceError(
-            "Clarification response must be text"
-        )
-
-    if not isinstance(resolved_by, str):
-        raise ClarificationServiceError(
-            "Responder identity must be text"
-        )
-
-    response = response.strip()
-    resolved_by = resolved_by.strip()
-
-    if not response:
-        raise ClarificationServiceError(
-            "Clarification response cannot be empty"
-        )
-
-    if len(response) > MAX_RESPONSE_LENGTH:
-        raise ClarificationServiceError(
-            "Clarification response exceeds maximum length"
-        )
-
-    if not resolved_by:
-        raise ClarificationServiceError(
-            "Responder identity cannot be empty"
-        )
-
-    if len(resolved_by) > MAX_RESPONDER_LENGTH:
-        raise ClarificationServiceError(
-            "Responder identity exceeds maximum length"
-        )
-
-    return response, resolved_by
-
-
-def calculate_clarification_progress(
-    approvals: list[Approval],
-) -> ClarificationProgress:
-
-    pending = 0
-    answered = 0
-    cancelled = 0
-
-    for approval in approvals:
-
-        if approval.status == ApprovalStatus.PENDING:
-
-            if (
-                approval.response is not None
-                or approval.resolved_by is not None
-                or approval.resolved_at is not None
-            ):
-                raise ClarificationServiceError(
-                    "Pending clarification has resolution data"
-                )
-
-            pending += 1
-
-        elif approval.status == ApprovalStatus.ANSWERED:
-
-            if (
-                approval.response is None
-                or approval.resolved_by is None
-                or approval.resolved_at is None
-            ):
-                raise ClarificationServiceError(
-                    "Answered clarification has incomplete resolution data"
-                )
-
-            validate_response_text(
-                approval.response,
-                approval.resolved_by,
-            )
-
-            answered += 1
-
-        elif approval.status == ApprovalStatus.CANCELLED:
-
-            cancelled += 1
-
-        else:
-            raise ClarificationServiceError(
-                "Invalid planning clarification status"
-            )
-
-    return ClarificationProgress(
-        question_count=len(approvals),
-        pending_count=pending,
-        answered_count=answered,
-        cancelled_count=cancelled,
-    )
 
 
 async def record_clarification_response(

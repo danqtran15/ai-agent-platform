@@ -73,7 +73,7 @@ async def count_rows(session, model):
     )
 
 
-async def assert_no_execution(sessions, expected_plans=0):
+async def assert_no_execution(sessions, expected_plans=0, expected_approvals=0):
     async with sessions() as session:
         assert await count_rows(
             session, ProjectPlanRecord
@@ -84,9 +84,9 @@ async def assert_no_execution(sessions, expected_plans=0):
             TaskDependency,
             TaskRun,
             AgentSession,
-            Approval,
         ):
             assert await count_rows(session, model) == 0
+        assert await count_rows(session, Approval) == expected_approvals
 
         logs = await session.scalar(
             select(func.count())
@@ -205,7 +205,9 @@ async def test_clarification_response(sessions):
     assert len(questions) == 1
     assert questions[0].reference_id == "QUESTION-001"
 
-    await assert_no_execution(sessions, expected_plans=1)
+    assert result.waiting_for_human
+    assert result.clarification_progress.pending_count == 1
+    await assert_no_execution(sessions, expected_plans=1, expected_approvals=1)
 
 
 async def test_repeated_planning(sessions):

@@ -295,6 +295,47 @@ async def test_clarification_plan_persisted(sessions):
     assert record.status == "needs_clarification"
     assert len(record.content["clarifications"]) == 1
 
+    async with sessions() as session:
+        approval = (await session.scalars(select(Approval))).one()
+        assert approval.plan_id == record.id
+        assert approval.project_id == context.project_id
+        assert approval.plan_question_reference == "QUESTION-001"
+
+
+@pytest.mark.asyncio
+async def test_clarification_write_failure_rolls_back_plan(sessions, monkeypatch):
+    context = await prepare_context(sessions)
+    data = make_plan()
+    data.update(status="needs_clarification", tasks=[], clarifications=[make_question()])
+    plan = ProjectPlan.model_validate(data)
+
+    async with sessions() as session:
+        original_flush = session.flush
+
+        async def failing_flush(*args, **kwargs):
+            await original_flush(*args, **kwargs)
+            if await session.scalar(select(func.count()).select_from(Approval)):
+                raise RuntimeError("Failed after writing the approval")
+
+        monkeypatch.setattr(session, "flush", failing_flush)
+        with pytest.raises(RuntimeError, match="Failed after writing the approval"):
+            await persist_project_plan(session, context, plan)
+        assert not session.in_transaction()
+
+    async with sessions() as session:
+        for model in (ProjectPlanRecord, Approval):
+            assert await session.scalar(select(func.count()).select_from(model)) == 0
+        assert await session.scalar(
+            select(func.count()).select_from(ActivityLog).where(
+                ActivityLog.event_type.in_(["clarifications.created", "plan.persisted"])
+            )
+        ) == 0
+
+    record = await save_plan(sessions, context, plan)
+    duplicate = await save_plan(sessions, context, plan)
+    assert record.id == duplicate.id
+    assert record.version == 1
+
 
 @pytest.mark.asyncio
 async def test_project_plan_isolation(sessions):

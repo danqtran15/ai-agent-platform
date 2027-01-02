@@ -4,12 +4,14 @@ import math
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
 )
 
 from backend.app.core.settings import settings
+from backend.app.models import ProjectPlanRecord
 
 from backend.app.orchestrator.project_intake import (
     PlanningContext,
@@ -33,6 +35,14 @@ from backend.app.orchestrator.planning_models import (
 from backend.app.orchestrator.plan_persistence import (
     persist_project_plan,
 )
+from backend.app.orchestrator.plan_clarifications import (
+    ClarificationProgress,
+    ClarificationServiceError,
+    calculate_clarification_progress,
+    list_plan_clarifications,
+)
+from backend.app.orchestrator.plan_records import canonical_json, get_latest_project_plan
+from backend.app.orchestrator.planning_history import load_planning_state
 
 
 PlanningRunner = Callable[
@@ -52,6 +62,11 @@ class PlanningResult:
     version: int
     status: PlanStatus
     response: PlanningResponse
+    clarification_progress: ClarificationProgress | None = None
+
+    @property
+    def waiting_for_human(self) -> bool:
+        return self.clarification_progress is not None and not self.clarification_progress.ready_to_replan
 
     @property
     def requires_user(self) -> bool:
@@ -89,15 +104,34 @@ async def generate_project_plan(
             "Planning timeout must be positive and finite"
         )
 
-    # Read the project and its current capabilities.
+    # Capture a consistent snapshot and backfill any legacy missing questions
+    # before releasing the database connection for the runner.
+    try:
+        async with session_factory() as session, session.begin():
+            if session.get_bind().dialect.name != "sqlite":
+                raise PlanningServiceError("Planning currently requires SQLite")
+            await session.execute(text("BEGIN IMMEDIATE"))
+            context = await build_planning_context(session, project_id)
+            if await session.scalar(select(ProjectPlanRecord.id).where(
+                ProjectPlanRecord.project_id == project_id,
+                ProjectPlanRecord.delegated_at.is_not(None),
+            ).limit(1)) is not None:
+                raise PlanningServiceError("Project already has a delegated plan")
+            latest = await get_latest_project_plan(session, project_id)
+            state = await load_planning_state(session, context, latest, repair_missing=True)
+            if state.waiting is not None:
+                return PlanningResult(
+                    project_id=project_id,
+                    plan_id=latest.id,
+                    version=latest.version,
+                    status=PlanStatus.NEEDS_CLARIFICATION,
+                    response=parse_planning_response(canonical_json(latest.content), context),
+                    clarification_progress=state.waiting,
+                )
+    except ClarificationServiceError as exc:
+        raise PlanningServiceError(str(exc)) from exc
 
-    async with session_factory() as session:
-        context = await build_planning_context(
-            session,
-            project_id,
-        )
-
-    prompt = build_planning_prompt(context)
+    prompt = build_planning_prompt(context, clarification_history=state.history)
 
     # Obtain the agent response without holding
     # an open database session or transaction.
@@ -138,7 +172,13 @@ async def generate_project_plan(
             session,
             context,
             response.plan,
+            expected_state=state,
         )
+
+        progress = None
+        if record.status == PlanStatus.NEEDS_CLARIFICATION:
+            approvals = await list_plan_clarifications(session, project_id, record.id)
+            progress = calculate_clarification_progress(approvals)
 
         result = PlanningResult(
             project_id=record.project_id,
@@ -146,6 +186,7 @@ async def generate_project_plan(
             version=record.version,
             status=PlanStatus(record.status),
             response=response,
+            clarification_progress=progress,
         )
 
     return result

@@ -28,11 +28,12 @@ from backend.tests.test_task_service import sessions
 
 from backend.tests.test_plan_persistence import (
     prepare_context,
-    save_plan,
+    valid_plan,
 )
 
 from backend.tests.test_clarification_service import (
     prepare_clarification,
+    insert_legacy_plan,
     persist,
     assert_no_execution,
 )
@@ -493,7 +494,7 @@ async def test_outdated_plan_answer(sessions):
         await prepare_questions(sessions)
     )
 
-    await save_plan(sessions, context)
+    await insert_legacy_plan(sessions, context, valid_plan(), version=2)
 
     with pytest.raises(
         ClarificationServiceError,

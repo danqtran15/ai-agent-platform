@@ -1,0 +1,82 @@
+# AI Dev Command Center handoff
+
+## Objective and architecture
+
+Build a self-hosted development command center. A read-only Project Manager turns requirements into validated, versioned plans and coordinates Backend Developer, Frontend Developer, Tester, and Reviewer agents. The Python backend owns state transitions, permissions, delegation, audit history, retries, and recovery. Codex provides structured planning through its App Server. SQLAlchemy, aiosqlite, and Alembic manage persistent SQLite state. The React dashboard and private Tailscale deployment are future milestones.
+
+Planning, clarification, and delegation live in `backend/app/orchestrator/`. Task state, claims, execution, and recovery live in `backend/app/services/`. Agent roles live in `config/agents/`. See [scheduler architecture](scheduler.md) for execution controls and known limits. The scheduler has simulated worker coverage. Live specialist workers and isolated workspaces are Phase 8 work.
+
+## Development environment
+
+- VS Code Remote SSH host `ai-dev-remote` connects to `ai-dev-server` as `danqtran15`. The repository is `/home/danqtran15/development/projects/ai-agent-platform` on `main`.
+- Verified local tools include Python 3.12.3 in `.venv`, Codex CLI 0.180.0, Node.js 26.15.1, Git 2.43.0, and pytest 9.2.0.
+- Keep `AUTOMATIC_EXECUTION_ENABLED=false`. The Project Manager and Reviewer require read-only sandboxes. Clarification answers are planning data. Execution permissions require the platform's separate authorization controls.
+- The clarification response service takes responder identity from a trusted internal caller. Any future human-facing endpoint needs authenticated identity and project-scoped authorization.
+
+## Progress tracker
+
+| Phase | Status |
+| --- | --- |
+| 1–6 | Complete. These phases established infrastructure, core persistence and Codex connectivity, project and task management, execution controls, recovery, and the scheduler. |
+| 7 · Project Manager and planning orchestration | 10/11 milestones complete. 7.10 is verified and 7.11 is in progress. |
+| 8 · Safe specialist execution | Persistent worker ownership and fencing, isolated workspaces, termination verification, and tested crash recovery. |
+| 9 · Multi-agent collaboration and quality control | Structured handoffs, stable task artifacts, controlled Git integration, independent review, and bounded corrective work. |
+| 10 · Backend API and frontend command center | Authenticated, project-scoped controls and a responsive project dashboard. |
+| 11 · Observability, operations, and administration | Usage and cost tracking, logs, health, notifications, permissions, and resource controls. |
+| 12 · Deployment and production readiness | Private deployment, backup and restore drills, operational testing, and release verification. |
+
+Overall progress is 6/12 phases (50%). Phase 7 progress is 10/11 milestones (about 91%). These are milestone counts.
+
+## Phase 7.10 checkpoints
+
+Commit `b7c0a11` (commit 30) added the clarification schema. Commit `b7bc496` (commit 31) published the persistent clarification services and their tests. Local tracking and GitHub `main` were verified at `b7bc496` immediately after that push.
+
+- `backend/app/orchestrator/clarification_service.py`
+- `backend/app/orchestrator/clarification_response_service.py`
+- `backend/tests/test_clarification_service.py`
+- `backend/tests/test_clarification_response_service.py`
+
+The two services validate project and plan ownership, check the exact question mapping against the stored plan, serialize SQLite writes, and audit question creation and response recording. Identical responses are idempotent. Conflicting or cancelled responses are rejected. All-answered readiness comes from the verified approval rows. The 46 original service tests cover concurrent submissions, project isolation, history, and rollback.
+
+Clarification-aware replanning saves a plan, its questions, and its audit events in one SQLite transaction. The Project Manager receives a waiting result without another model call when questions are unresolved. A legacy plan with no saved questions is repaired atomically during planning preflight. If the questions have been answered, the prompt receives the verified responses and their exact plan and approval provenance. The context hash binds earlier rounds and stays stable while the current plan's own questions are being answered. Persistence rechecks the captured state, and delegation rejects a stale plan or inconsistent history. Concurrent callers may begin model turns from the same state. Only a single distinct result can persist from that state, and identical concurrent results reuse the same successor.
+
+For a legitimately stale or cancelled clarification plan, a trusted administrative caller can invoke `authorize_clarification_supersession` in `planning_history.py` with the latest plan's project and plan IDs, authenticated administrator identity, and the reason. The service audits the exact plan being superseded, freezes new answers for that plan, and preserves the original approval rows. A later planning request can use the authorization to begin a new version. This operation is internal. Any future endpoint must enforce administrator identity and project authorization before calling it.
+
+The user grants standing authorization to commit and push each implemented, thoroughly tested, verified checkpoint to `danqtran15/ai-agent-platform` on `main`. The configured fetch and push URL is `git@github.com:danqtran15/ai-agent-platform.git`. Review the intended changes, stage only relevant files, and run `git diff --cached --check`. Verify the commit contents, passing tests, remote, and branch before a normal push. Stop and investigate any push failure or divergence. After a successful push, verify the GitHub branch tip, report the hash and test results, update the tracker, and continue independently. Commit documentation as part of appropriate checkpoints. The explicit authorization requirements for consequential actions are recorded in `AGENTS.md`.
+
+## Database and verification
+
+The platform database is `data/platform.db` at Alembic revision `bcbad820ee70`. A read-only inspection found valid integrity, zero foreign-key violations, 11 application tables, 126 application columns, and zero application records. On an isolated SQLite backup of that database, `alembic check` reported no new upgrade operations and the backend connection set `foreign_keys=ON`, `journal_mode=WAL`, `synchronous=FULL`, and `busy_timeout=5000`. The pre-clarification backup at `~/development/backups/database/platform_before_clarification_20270101_220818_764261.db` passed read-only integrity and foreign-key checks at revision `34b9cc2e82fa`.
+
+For future SQLite table rebuilds, use the transactional migration path in `migrations/env.py` with `alembic -x sqlite_batch=true upgrade REVISION`. Review check constraints explicitly and complete the isolated migration verification in `AGENTS.md` before requesting authorization for the platform database.
+
+Run the complete non-live regression from the repository root.
+
+```bash
+.venv/bin/python -m pytest backend/tests --ignore=backend/tests/test_codex_client.py -q
+```
+
+In the Codex command sandbox, the default asyncio loop stalled at the first SQLite fixture. A process-local Unix socket-pair write returned `EPERM`, leaving the loop asleep after the aiosqlite worker queued its callback. In this Codex session, the installed `uvloop` 0.24.0 provided a working event loop for the same test selection without changing test code or the platform configuration.
+
+```bash
+RUN_LIVE_CODEX_PLANNING=0 .venv/bin/python - <<'PY'
+import pytest
+import uvloop
+
+uvloop.install()
+raise SystemExit(pytest.main([
+    'backend/tests', '--ignore=backend/tests/test_codex_client.py',
+    '-q', '-o', 'faulthandler_timeout=45',
+]))
+PY
+```
+
+The Phase 7.10 full non-live regression using `uvloop` returned **474 passed, 0 failed, and 1 skipped in 576.46 seconds**. The final focused run passed all 12 selected tests. An isolated copy of the migrated platform database also passed the workflow from clarification creation through decision recording, replanning, and delegation of four tasks with zero task runs. The platform database remained unchanged, and automatic execution remained disabled. The full regression skipped the opt-in live Project Manager planning test. Dependency and whitespace checks passed.
+
+Commit 31 was verified with 463 passed and 1 skipped, including all 46 original clarification service tests. Earlier results were 417 passed and 1 skipped after the migration and 95 passed in the overlapping focused integration run. Live Project Manager planning passed a separate historical opt-in test. Specialist execution was outside that test's scope.
+
+## Resume development
+
+1. Verify the host and repository, inspect `git status --short --branch`, and read this checkpoint. Commit and publish verified checkpoints under the standing authorization, then verify synchronization.
+2. Complete Phase 7.11 with a simulated Codex App Server flow from intake through multiple clarification rounds to atomic delegation. Cover durable restart recovery, a failed planning turn, and the disabled execution gate with an eligible task. Any live Codex call requires explicit authorization.
+3. Begin Phase 8 after final Phase 7 verification. Inspect scheduler ownership, task claiming, process termination, and workspace isolation before connecting real specialist workers. Preserve the automatic execution gate until the required safeguards are verified and the user authorizes enabling it.
