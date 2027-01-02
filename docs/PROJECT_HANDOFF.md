@@ -18,14 +18,14 @@ Planning, clarification, and delegation live in `backend/app/orchestrator/`. Tas
 | Phase | Status |
 | --- | --- |
 | 1–6 | Complete. These phases established infrastructure, core persistence and Codex connectivity, project and task management, execution controls, recovery, and the scheduler. |
-| 7 · Project Manager and planning orchestration | 10/11 milestones complete. 7.10 is verified and 7.11 is in progress. |
-| 8 · Safe specialist execution | Persistent worker ownership and fencing, isolated workspaces, termination verification, and tested crash recovery. |
+| 7 · Project Manager and planning orchestration | Complete. All 11 milestones are verified. |
+| 8 · Safe specialist execution | Next. Persistent worker ownership and fencing, isolated workspaces, termination verification, and tested crash recovery. |
 | 9 · Multi-agent collaboration and quality control | Structured handoffs, stable task artifacts, controlled Git integration, independent review, and bounded corrective work. |
 | 10 · Backend API and frontend command center | Authenticated, project-scoped controls and a responsive project dashboard. |
 | 11 · Observability, operations, and administration | Usage and cost tracking, logs, health, notifications, permissions, and resource controls. |
 | 12 · Deployment and production readiness | Private deployment, backup and restore drills, operational testing, and release verification. |
 
-Overall progress is 6/12 phases (50%). Phase 7 progress is 10/11 milestones (about 91%). These are milestone counts.
+Overall progress is 7/12 phases (about 58%). Phase 7 is 11/11 milestones complete. These are milestone counts.
 
 ## Phase 7.10 checkpoints
 
@@ -36,6 +36,8 @@ Commit `b7c0a11` (commit 30) added the clarification schema. Commit `b7bc496` (c
 - `backend/tests/test_clarification_service.py`
 - `backend/tests/test_clarification_response_service.py`
 
+Commit `9320833` (commit 32) published clarification-aware replanning and the standing Git workflow. Its local and GitHub branch tips matched after publication.
+
 The two services validate project and plan ownership, check the exact question mapping against the stored plan, serialize SQLite writes, and audit question creation and response recording. Identical responses are idempotent. Conflicting or cancelled responses are rejected. All-answered readiness comes from the verified approval rows. The 46 original service tests cover concurrent submissions, project isolation, history, and rollback.
 
 Clarification-aware replanning saves a plan, its questions, and its audit events in one SQLite transaction. The Project Manager receives a waiting result without another model call when questions are unresolved. A legacy plan with no saved questions is repaired atomically during planning preflight. If the questions have been answered, the prompt receives the verified responses and their exact plan and approval provenance. The context hash binds earlier rounds and stays stable while the current plan's own questions are being answered. Persistence rechecks the captured state, and delegation rejects a stale plan or inconsistent history. Concurrent callers may begin model turns from the same state. Only a single distinct result can persist from that state, and identical concurrent results reuse the same successor.
@@ -43,6 +45,12 @@ Clarification-aware replanning saves a plan, its questions, and its audit events
 For a legitimately stale or cancelled clarification plan, a trusted administrative caller can invoke `authorize_clarification_supersession` in `planning_history.py` with the latest plan's project and plan IDs, authenticated administrator identity, and the reason. The service audits the exact plan being superseded, freezes new answers for that plan, and preserves the original approval rows. A later planning request can use the authorization to begin a new version. This operation is internal. Any future endpoint must enforce administrator identity and project authorization before calling it.
 
 The user grants standing authorization to commit and push each implemented, thoroughly tested, verified checkpoint to `danqtran15/ai-agent-platform` on `main`. The configured fetch and push URL is `git@github.com:danqtran15/ai-agent-platform.git`. Review the intended changes, stage only relevant files, and run `git diff --cached --check`. Verify the commit contents, passing tests, remote, and branch before a normal push. Stop and investigate any push failure or divergence. After a successful push, verify the GitHub branch tip, report the hash and test results, update the tracker, and continue independently. Commit documentation as part of appropriate checkpoints. The explicit authorization requirements for consequential actions are recorded in `AGENTS.md`.
+
+## Phase 7.11 integration
+
+The [Project Manager workflow test](../backend/tests/test_project_manager_workflow.py) exercises `generate_project_plan` through the production Codex planning runner and structured client using simulated App Server responses. It verifies the read-only sandbox, disabled network, and no-approval policy at thread and turn boundaries. It starts from project intake, persists two clarification rounds, resumes from SQLite after disposing pooled connections, recovers from a failed model turn, and delegates the final plan once. The scheduler leaves a genuinely eligible task queued while automatic execution is disabled. This scenario uses isolated test data and verifies that no specialist task run or agent session is created.
+
+The integration test passed at its repository path. The Phase 7.11 full non-live regression passed **475 tests with 0 failures and 1 opt-in live planning test skipped in 593.68 seconds**. The integration test was included from an isolated copy with the same contents while the Phase 7.10 checkpoint was being published. This is the Phase 7 completion checkpoint. Find its commit hash with `git log -1 -- docs/PROJECT_HANDOFF.md`.
 
 ## Database and verification
 
@@ -78,5 +86,4 @@ Commit 31 was verified with 463 passed and 1 skipped, including all 46 original 
 ## Resume development
 
 1. Verify the host and repository, inspect `git status --short --branch`, and read this checkpoint. Commit and publish verified checkpoints under the standing authorization, then verify synchronization.
-2. Complete Phase 7.11 with a simulated Codex App Server flow from intake through multiple clarification rounds to atomic delegation. Cover durable restart recovery, a failed planning turn, and the disabled execution gate with an eligible task. Any live Codex call requires explicit authorization.
-3. Begin Phase 8 after final Phase 7 verification. Inspect scheduler ownership, task claiming, process termination, and workspace isolation before connecting real specialist workers. Preserve the automatic execution gate until the required safeguards are verified and the user authorizes enabling it.
+2. Begin Phase 8. Inspect scheduler ownership, task claiming, process termination, and workspace isolation before connecting real specialist workers. Preserve the automatic execution gate until the required safeguards are verified and the user authorizes enabling it. Any live Codex call requires explicit authorization.
