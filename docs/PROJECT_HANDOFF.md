@@ -46,11 +46,13 @@ For a legitimately stale or cancelled clarification plan, a trusted administrati
 
 The user grants standing authorization to commit and push each implemented, thoroughly tested, verified checkpoint to `danqtran15/ai-agent-platform` on `main`. The configured fetch and push URL is `git@github.com:danqtran15/ai-agent-platform.git`. Review the intended changes, stage only relevant files, and run `git diff --cached --check`. Verify the commit contents, passing tests, remote, and branch before a normal push. Stop and investigate any push failure or divergence. After a successful push, verify the GitHub branch tip, report the hash and test results, update the tracker, and continue independently. Commit documentation as part of appropriate checkpoints. The explicit authorization requirements for consequential actions are recorded in `AGENTS.md`.
 
+Write a specific commit subject and include a body that records the reason for the change, what was done, and the actual verification results. Document consequential safeguards or compatibility effects when applicable. This format applies to documentation checkpoints as well as code changes.
+
 ## Phase 7.11 integration
 
 The [Project Manager workflow test](../backend/tests/test_project_manager_workflow.py) exercises `generate_project_plan` through the production Codex planning runner and structured client using simulated App Server responses. It verifies the read-only sandbox, disabled network, and no-approval policy at thread and turn boundaries. It starts from project intake, persists two clarification rounds, resumes from SQLite after disposing pooled connections, recovers from a failed model turn, and delegates the final plan once. The scheduler leaves a genuinely eligible task queued while automatic execution is disabled. This scenario uses isolated test data and verifies that no specialist task run or agent session is created.
 
-The integration test passed at its repository path. The Phase 7.11 full non-live regression passed **475 tests with 0 failures and 1 opt-in live planning test skipped in 593.68 seconds**. The integration test was included from an isolated copy with the same contents while the Phase 7.10 checkpoint was being published. This is the Phase 7 completion checkpoint. Find its commit hash with `git log -1 -- docs/PROJECT_HANDOFF.md`.
+The integration test passed at its repository path. The Phase 7.11 full non-live regression passed **475 tests with 0 failures and 1 opt-in live planning test skipped in 593.68 seconds**. The integration test was included from an isolated copy with the same contents while the Phase 7.10 checkpoint was being published. Commit `d999dee` completed Phase 7.
 
 ## Database and verification
 
