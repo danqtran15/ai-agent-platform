@@ -318,7 +318,7 @@ async def test_scheduler_disable_during_execution(
 
     try:
         await wait_until(
-            lambda: worker.active_count == 1
+            lambda: len(worker.started) == 1
         )
 
         monkeypatch.setattr(

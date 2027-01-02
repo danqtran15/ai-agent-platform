@@ -11,10 +11,11 @@ from sqlalchemy.ext.asyncio import (
 
 from backend.app.core.settings import settings
 from backend.app.database.connection import AsyncSessionLocal
-from backend.app.models import Task
+from backend.app.models.common import generate_id
 
 from backend.app.services.claim_service import (
-    claim_next_task,
+    TaskAssignment as TaskAssignment,
+    claim_next_task_for_worker,
 )
 
 from backend.app.services.retry_service import (
@@ -27,30 +28,6 @@ logger = logging.getLogger(__name__)
 
 class SchedulerError(RuntimeError):
     pass
-
-
-@dataclass(frozen=True)
-class TaskAssignment:
-    project_id: str
-    task_id: str
-    agent_id: str
-    attempt_number: int
-    title: str
-
-    @classmethod
-    def from_task(cls, task: Task):
-        if not task.assigned_agent_id:
-            raise SchedulerError(
-                "Claimed task has no assigned agent"
-            )
-
-        return cls(
-            project_id=task.project_id,
-            task_id=task.id,
-            agent_id=task.assigned_agent_id,
-            attempt_number=task.attempt_count,
-            title=task.title,
-        )
 
 
 @dataclass(frozen=True)
@@ -76,6 +53,7 @@ class Scheduler:
     ):
         self.worker = worker
         self.session_factory = session_factory
+        self._worker_id = generate_id()
 
         self._workers: dict[
             str, asyncio.Task
@@ -183,14 +161,10 @@ class Scheduler:
                     break
 
                 async with self.session_factory() as session:
-                    task = await claim_next_task(session)
+                    assignment = await claim_next_task_for_worker(session, self._worker_id)
 
-                    if task is None:
-                        break
-
-                    assignment = TaskAssignment.from_task(
-                        task
-                    )
+                if assignment is None:
+                    break
 
                 if assignment.task_id in self._workers:
                     raise SchedulerError(

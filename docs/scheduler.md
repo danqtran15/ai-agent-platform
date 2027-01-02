@@ -32,13 +32,13 @@ It does not make project planning decisions.
 
 1. An eligible task enters the persistent queue.
 2. The scheduler releases any due retries.
-3. The claim service atomically reserves a task.
-4. The scheduler dispatches a worker.
+3. The claim service atomically reserves a task and saves the scheduler's ownership of that attempt.
+4. The scheduler dispatches a worker with the internal claim ID.
 5. The worker registers an agent session.
-6. The worker creates an execution record.
+6. The execution service checks the claim and creates one run for that attempt.
 7. The worker performs the assigned task.
 8. Execution termination must be confirmed.
-9. The result service finalizes the execution.
+9. The result service checks ownership and finalizes the execution.
 10. Successful tasks enter review.
 11. Eligible failures may receive scheduled retries.
 
@@ -56,6 +56,14 @@ It does not make project planning decisions.
   crashed or a shutdown timeout elapsed.
 - Never bypass workspace validation.
 - Never enable automatic execution without authorization.
+
+## Worker ownership
+
+`worker_claims` stores the scheduler instance, project, task, assigned agent, and attempt number. The task reservation and claim record commit together. The database permits one claim per task attempt and restricts claim references to the same project. Claim IDs stay in the internal worker assignment. Audit events record the worker ID.
+
+Run creation and finalization reject missing or stale claim IDs for scheduler-owned attempts. A task that has been scheduler-owned also requires ownership on future attempts. Existing runs without worker claims retain their compatibility path. Normal transitions, reassignments, and dependency updates use a fresh task read inside a write transaction, so stale task copies cannot change an active reservation.
+
+Stopping automatic execution prevents new owned runs. An already running task can still be finalized by its owner after termination is confirmed. Recovery remains an explicit action and keeps historical claim records.
 
 ## Shutdown behavior
 
@@ -90,8 +98,7 @@ execution disabling, and graceful shutdown.
 
 ## Outstanding production requirements
 
-- Persistent worker ownership and fencing.
-- Independent subprocess termination verification.
+- Independent subprocess and descendant termination verification.
 - Real Codex worker integration.
 - Isolated coding workspaces and Git worktrees.
 - Concurrent state-change protection.

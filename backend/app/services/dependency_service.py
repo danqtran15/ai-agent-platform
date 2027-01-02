@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models import Task, TaskDependency
 from backend.app.models.enums import TaskStatus
-from backend.app.services.task_service import get_task
+from backend.app.services.task_service import get_task, get_task_for_update
 
 
 class DependencyError(ValueError):
@@ -78,7 +78,7 @@ async def add_dependency(
             "A task cannot depend on itself"
         )
 
-    task = await get_task(
+    task = await get_task_for_update(
         session, project_id, task_id
     )
 
@@ -141,7 +141,7 @@ async def remove_dependency(
     task_id: str,
     depends_on_task_id: str,
 ) -> bool:
-    task = await get_task(
+    task = await get_task_for_update(
         session, project_id, task_id
     )
 

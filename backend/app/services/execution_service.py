@@ -1,6 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.core.settings import settings
 from backend.app.models import (
     Project,
     Agent,
@@ -8,6 +9,7 @@ from backend.app.models import (
     AgentSession,
     TaskRun,
     ActivityLog,
+    WorkerClaim,
 )
 from backend.app.models.common import utc_now
 from backend.app.models.enums import (
@@ -19,10 +21,35 @@ from backend.app.models.enums import (
 from backend.app.services.workspace_service import (
     validate_project_workspace,
 )
+from backend.app.services.task_service import get_task_for_update
 
 
 class ExecutionError(RuntimeError):
     pass
+
+
+async def require_execution_claim(
+    session: AsyncSession,
+    task: Task,
+    claim_id: str | None,
+) -> WorkerClaim | None:
+    """Verify the claim while the caller holds the execution write transaction."""
+    claim = await session.scalar(
+        select(WorkerClaim)
+        .where(WorkerClaim.project_id == task.project_id, WorkerClaim.task_id == task.id)
+        .order_by(WorkerClaim.attempt_number.desc())
+        .limit(1)
+    )
+    if claim is None and claim_id is None:
+        return None
+    if (
+        claim is None
+        or claim.attempt_number != task.attempt_count
+        or claim.id != claim_id
+        or claim.agent_id != task.assigned_agent_id
+    ):
+        raise ExecutionError("Worker claim does not match the current task attempt")
+    return claim
 
 
 async def register_agent_session(
@@ -98,10 +125,14 @@ async def create_task_run(
     task_id: str,
     session_id: str,
     prompt: str,
+    *,
+    claim_id: str | None = None,
 ) -> TaskRun:
-    task = await session.get(Task, task_id)
+    if not prompt.strip():
+        raise ExecutionError("Execution prompt is required")
 
-    if task is None or task.project_id != project_id:
+    task = await get_task_for_update(session, project_id, task_id)
+    if task is None:
         raise ExecutionError("Task does not exist")
 
     if task.status != TaskStatus.RUNNING:
@@ -112,11 +143,12 @@ async def create_task_run(
     if task.attempt_count < 1:
         raise ExecutionError("Invalid attempt number")
 
-    if not prompt.strip():
-        raise ExecutionError("Execution prompt is required")
+    claim = await require_execution_claim(session, task, claim_id)
+    if claim is not None and not settings.automatic_execution_enabled:
+        raise ExecutionError("Automatic execution is disabled")
 
     agent_session = await session.get(
-        AgentSession, session_id
+        AgentSession, session_id, populate_existing=True,
     )
 
     if agent_session is None:
@@ -173,6 +205,7 @@ async def create_task_run(
             details={
                 "run_id": run.id,
                 "attempt": run.attempt_number,
+                **({"worker_id": claim.worker_id} if claim is not None else {}),
             },
         )
     )

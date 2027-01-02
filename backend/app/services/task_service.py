@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.task_lifecycle import (
@@ -41,6 +41,26 @@ async def get_task(
     )
 
     return await session.scalar(statement)
+
+
+async def get_task_for_update(
+    session: AsyncSession,
+    project_id: str,
+    task_id: str,
+) -> Task | None:
+    """Reserve the SQLite write transaction before checking mutable task state."""
+    await session.flush()
+    await session.execute(
+        update(Task)
+        .where(Task.project_id == project_id, Task.id == task_id)
+        .values(attempt_count=Task.attempt_count, updated_at=Task.updated_at)
+        .execution_options(synchronize_session=False)
+    )
+    return await session.scalar(
+        select(Task)
+        .where(Task.project_id == project_id, Task.id == task_id)
+        .execution_options(populate_existing=True)
+    )
 
 
 async def list_project_tasks(
@@ -157,7 +177,7 @@ async def assign_task(
     task_id: str,
     agent_id: str,
 ) -> Task:
-    task = await get_task(
+    task = await get_task_for_update(
         session,
         project_id,
         task_id,
@@ -219,7 +239,7 @@ async def transition_task(
     target: TaskStatus,
     reason: str | None = None,
 ) -> Task:
-    task = await get_task(
+    task = await get_task_for_update(
         session,
         project_id,
         task_id,

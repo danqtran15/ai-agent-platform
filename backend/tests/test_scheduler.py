@@ -98,6 +98,7 @@ class SimulatedWorker:
         self.sessions = sessions
 
         self.assignments = []
+        self.started = []
         self.finished = []
 
         self.active_count = 0
@@ -132,12 +133,14 @@ class SimulatedWorker:
                     assignment.task_id,
                     agent_session.id,
                     "Simulated worker assignment",
+                    claim_id=assignment.claim_id,
                 )
 
                 run_id = run.id
 
                 await session.commit()
 
+            self.started.append(assignment.task_id)
             await self.release.wait()
 
             # No external process exists in this
@@ -150,6 +153,7 @@ class SimulatedWorker:
                     ExecutionOutcome.SUCCESS,
                     response="Simulated task completed",
                     execution_stopped=True,
+                    claim_id=assignment.claim_id,
                 )
 
             self.finished.append(

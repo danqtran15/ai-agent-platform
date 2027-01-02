@@ -8,6 +8,7 @@ from backend.app.models.agent_message import AgentMessage
 from backend.app.models.approval import Approval
 from backend.app.models.token_usage import TokenUsage
 from backend.app.models.activity_log import ActivityLog
+from backend.app.models.worker_claim import WorkerClaim
 
 __all__ = [
     "Project",
@@ -20,6 +21,7 @@ __all__ = [
     "Approval",
     "TokenUsage",
     "ActivityLog",
+    "WorkerClaim",
 ]
 
 from backend.app.models.project_plan import ProjectPlanRecord

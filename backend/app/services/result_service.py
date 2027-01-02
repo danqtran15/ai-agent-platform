@@ -18,6 +18,7 @@ from backend.app.models.enums import (
 )
 from backend.app.services.execution_service import (
     ExecutionError,
+    require_execution_claim,
 )
 
 
@@ -68,6 +69,7 @@ async def finalize_execution(
     codex_turn_id: str | None = None,
     *,
     execution_stopped: bool,
+    claim_id: str | None = None,
 ) -> TaskRun:
     outcome = ExecutionOutcome(outcome)
 
@@ -132,6 +134,8 @@ async def finalize_execution(
             raise ExecutionError(
                 "Task assignment has changed"
             )
+
+        claim = await require_execution_claim(session, task, claim_id)
 
         if agent_session.status != SessionStatus.ACTIVE:
             raise ExecutionError(
@@ -230,6 +234,7 @@ async def finalize_execution(
                     "execution_stopped": True,
                     "run_status": run_status.value,
                     "task_status": task_status.value,
+                    **({"worker_id": claim.worker_id} if claim is not None else {}),
                 },
             )
         )
