@@ -81,7 +81,9 @@ their database reservations remain intact.
 A shutdown timeout does not prove that a worker or
 external process has terminated.
 
-The Codex client closes App Server stdin first, then uses bounded waits around termination and forced termination of its direct child. If exit remains unconfirmed, the client keeps that process handle for a later cleanup attempt. A reconnect must finish cleanup of the earlier process first. An `AppServerExit` report covers the direct child. Specialist execution still requires independent verification for descendants.
+The Codex client closes App Server stdin first, then uses bounded waits around termination and forced termination of its direct child. If exit remains unconfirmed, the client keeps that process handle for a later cleanup attempt. A reconnect must finish cleanup of the earlier process first. An `AppServerExit` report covers the direct child.
+
+The read-only worker scope verifier can observe an identified systemd service and check that its cgroup has emptied or been removed. The VM's user services failed the separate cgroup-write and control-socket hardening checks. Production finalization requires a verified runtime boundary and durable scope evidence tied to the task attempt. [Specialist containment design](specialist-containment.md)
 
 ## Failure handling
 

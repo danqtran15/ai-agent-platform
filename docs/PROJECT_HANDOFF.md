@@ -19,7 +19,7 @@ Planning, clarification, and delegation live in `backend/app/orchestrator/`. Tas
 | --- | --- |
 | 1–6 | Complete. These phases established infrastructure, core persistence and Codex connectivity, project and task management, execution controls, recovery, and the scheduler. |
 | 7 · Project Manager and planning orchestration | Complete. All 11 milestones are verified. |
-| 8 · Safe specialist execution | In progress. Worker ownership, claim-scoped workspace preparation, and App Server direct-child shutdown are verified. Source materialization, descendant containment, and worker crash recovery remain open. |
+| 8 · Safe specialist execution | In progress. Worker ownership, claim-scoped workspace preparation, App Server direct-child shutdown, and systemd scope observation are verified. Source materialization, a hardened runtime boundary, and worker crash recovery remain open. |
 | 9 · Multi-agent collaboration and quality control | Structured handoffs, stable task artifacts, controlled Git integration, independent review, and bounded corrective work. |
 | 10 · Backend API and frontend command center | Authenticated, project-scoped controls and a responsive project dashboard. |
 | 11 · Observability, operations, and administration | Usage and cost tracking, logs, health, notifications, permissions, and resource controls. |
@@ -74,9 +74,17 @@ The focused shutdown, Codex planning, and Project Manager workflow run passed al
 
 ## Phase 8 claim-scoped workspaces
 
+Commit `6b0008d` published claim-scoped workspace preparation. GitHub `main` and the local branch were checked after the push.
+
 The scheduler verifies the current assignment and prepares a private directory before dispatch. Paths are scoped to the project and an opaque name derived from the claim ID. Worker-visible paths and assignment representations omit the execution claim ID. Directory components are opened without following symbolic links and must belong to the service account with owner-only permissions. Sessions and runs recheck the workspace, active project and agent, and current claim. The scheduler retains a reservation when workspace preparation fails or shutdown interrupts dispatch. The attempt directory starts empty. Package and source materialization for real specialists remains a separate step.
 
 All 25 final focused workspace, ownership, and scheduler tests passed. A migrated-schema clone passed workspace allocation, agent-session binding, simulated finalization, and SQLite checks. The full non-live regression of the exact workspace files and the separate scope verifier passed **517 tests with 0 failures and 1 opt-in live planning test skipped**.
+
+## Phase 8 process scope verification
+
+The read-only scope verifier binds a previously observed systemd service to the worker claim, invocation ID, boot ID, and manager control group. It checks the active service policy and requires empty or removed cgroup state before confirming the observed scope stopped. A harmless local fixture confirmed the live-to-stopped transition for a detached descendant. All 14 focused tests passed, and the combined full non-live regression passed 517 tests with one opt-in live planning test skipped.
+
+The separate hardening probe found that transient user services on the VM retained access to cgroup writes and the user systemd bus. Real specialist integration is blocked until these accesses are denied and independently verified. The approved design moves containment to system-managed units with dedicated unprivileged identities. The next host action requires separate authorization for a disposable system-managed probe. [Containment design and verification plan](specialist-containment.md)
 
 ## Database and verification
 
@@ -114,4 +122,4 @@ Commit 31 was verified with 463 passed and 1 skipped, including all 46 original 
 ## Resume development
 
 1. Verify the host and repository, inspect `git status --short --branch`, and read this checkpoint. Commit and publish verified checkpoints under the standing authorization, then verify synchronization.
-2. Continue Phase 8 with claim-scoped workspace preparation, descendant termination verification, and crash recovery before connecting real specialist workers. Preserve the automatic execution gate until the required safeguards are verified and the user authorizes enabling it. Any live Codex call requires explicit authorization.
+2. Continue Phase 8 with the authorized containment design, approved source materialization, and durable runtime recovery. Obtain explicit authorization before creating the system-managed probe, installing host policy, or making a live Codex call. Preserve the automatic execution gate until the required safeguards are verified and the user authorizes enabling it.
