@@ -11,6 +11,35 @@ class CodexError(Exception):
     """Base exception for Codex communication errors."""
 
 
+def select_structured_response(messages: dict) -> str:
+    items = list(messages.values())
+
+    final_items = [
+        item for item in items
+        if item.get("phase") == "final_answer"
+    ]
+
+    if not final_items:
+        final_items = [
+            item for item in items
+            if item.get("phase") is None
+        ]
+
+    if len(final_items) != 1:
+        raise CodexError(
+            "Structured response is missing or ambiguous"
+        )
+
+    response = final_items[0].get("text")
+
+    if not isinstance(response, str) or not response.strip():
+        raise CodexError(
+            "Structured response is empty"
+        )
+
+    return response
+
+
 class CodexClient:
     def __init__(
         self,
@@ -287,6 +316,9 @@ class CodexClient:
         prompt: str,
         timeout: int = 600,
         on_delta=None,
+        *,
+        output_schema: dict | None = None,
+        read_only: bool = False,
     ) -> dict:
 
         if not self.connected:
@@ -300,23 +332,36 @@ class CodexClient:
         self._task_running = True
 
         response_parts = []
+        structured_messages = {}
         token_usage = {}
         turn_id = None
 
         try:
             async with asyncio.timeout(timeout):
 
+                request_params = {
+                    "threadId": thread_id,
+                    "input": [
+                        {
+                            "type": "text",
+                            "text": prompt,
+                        }
+                    ],
+                }
+
+                if output_schema is not None:
+                    request_params["outputSchema"] = output_schema
+
+                if read_only:
+                    request_params["approvalPolicy"] = "never"
+                    request_params["sandboxPolicy"] = {
+                        "type": "readOnly",
+                        "networkAccess": False,
+                    }
+
                 result = await self.request(
                     "turn/start",
-                    {
-                        "threadId": thread_id,
-                        "input": [
-                            {
-                                "type": "text",
-                                "text": prompt,
-                            }
-                        ],
-                    },
+                    request_params,
                 )
 
                 turn_id = result["turn"]["id"]
@@ -346,10 +391,23 @@ class CodexClient:
 
                     if method == "item/agentMessage/delta":
                         delta = params.get("delta", "")
-                        response_parts.append(delta)
+                        if output_schema is None:
+                            response_parts.append(delta)
 
                         if on_delta:
                             on_delta(delta)
+
+                    elif (
+                        method == "item/completed"
+                        and output_schema is not None
+                    ):
+                        item = params.get("item", {})
+
+                        if (
+                            item.get("type") == "agentMessage"
+                            and item.get("id")
+                        ):
+                            structured_messages[item["id"]] = item
 
                     elif method == "thread/tokenUsage/updated":
                         token_usage = params.get("tokenUsage", {})
@@ -360,11 +418,28 @@ class CodexClient:
                         if turn.get("id") != turn_id:
                             continue
 
+                        response = "".join(response_parts)
+
+                        if (
+                            output_schema is not None
+                            and turn.get("status") == "completed"
+                        ):
+                            for item in turn.get("items", []):
+                                if (
+                                    item.get("type") == "agentMessage"
+                                    and item.get("id")
+                                ):
+                                    structured_messages[item["id"]] = item
+
+                            response = select_structured_response(
+                                structured_messages
+                            )
+
                         return {
                             "thread_id": thread_id,
                             "turn_id": turn_id,
                             "status": turn.get("status"),
-                            "response": "".join(response_parts),
+                            "response": response,
                             "token_usage": token_usage,
                             "error": turn.get("error"),
                         }
