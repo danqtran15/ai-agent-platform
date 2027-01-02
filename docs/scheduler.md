@@ -65,6 +65,10 @@ Run creation and finalization reject missing or stale claim IDs for scheduler-ow
 
 Stopping automatic execution prevents new owned runs. An already running task can still be finalized by its owner after termination is confirmed. Recovery remains an explicit action and keeps historical claim records.
 
+## Attempt workspaces
+
+The scheduler prepares a private workspace at `.worker-attempts/<project-id>/<derived-name>` under the workspace root. The directory is unique to the claim and uses a derived name so the execution claim ID stays out of worker-visible paths. An owned session and run must use the verified workspace for their assignment. Legacy sessions use the canonical project workspace. The scheduler retains the reservation and skips the worker callback if workspace preparation fails or shutdown is requested during preparation.
+
 ## Shutdown behavior
 
 Stopping the scheduler prevents new dispatches.
@@ -102,7 +106,7 @@ execution disabling, and graceful shutdown.
 
 - Independent subprocess and descendant termination verification.
 - Real Codex worker integration.
-- Isolated coding workspaces and Git worktrees.
+- Materializing approved project sources in isolated attempt workspaces.
 - Concurrent state-change protection.
 - Authorized independent task review.
 - Secret redaction and operational monitoring.

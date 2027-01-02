@@ -124,6 +124,7 @@ class SimulatedWorker:
                         assignment.project_id,
                         assignment.agent_id,
                         f"simulated-{uuid4()}",
+                        assignment=assignment,
                     )
                 )
 
@@ -255,6 +256,10 @@ async def test_scheduler_dispatches_task(
 
         assert assignment.task_id == task_ids[0]
         assert assignment.attempt_number == 1
+        assert assignment.workspace_path.is_dir()
+        assert assignment.claim_id not in str(assignment.workspace_path)
+        assert assignment.claim_id.replace("-", "") not in str(assignment.workspace_path)
+        assert assignment.workspace_path.parent.name == assignment.project_id
 
         assert scheduler.active_worker_count == 1
 

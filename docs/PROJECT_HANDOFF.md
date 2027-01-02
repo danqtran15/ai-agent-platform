@@ -19,7 +19,7 @@ Planning, clarification, and delegation live in `backend/app/orchestrator/`. Tas
 | --- | --- |
 | 1–6 | Complete. These phases established infrastructure, core persistence and Codex connectivity, project and task management, execution controls, recovery, and the scheduler. |
 | 7 · Project Manager and planning orchestration | Complete. All 11 milestones are verified. |
-| 8 · Safe specialist execution | In progress. Worker ownership and App Server direct-child shutdown are verified. Isolated workspaces, descendant termination, and worker crash recovery remain open. |
+| 8 · Safe specialist execution | In progress. Worker ownership, claim-scoped workspace preparation, and App Server direct-child shutdown are verified. Source materialization, descendant containment, and worker crash recovery remain open. |
 | 9 · Multi-agent collaboration and quality control | Structured handoffs, stable task artifacts, controlled Git integration, independent review, and bounded corrective work. |
 | 10 · Backend API and frontend command center | Authenticated, project-scoped controls and a responsive project dashboard. |
 | 11 · Observability, operations, and administration | Usage and cost tracking, logs, health, notifications, permissions, and resource controls. |
@@ -66,9 +66,17 @@ The focused worker-ownership, task lifecycle, and dependency run passed all 37 t
 
 ## Phase 8 App Server shutdown
 
+Commit `bbcec69` published the App Server shutdown checkpoint and recorded the authorized worker-claims migration. The local and GitHub branch tips matched after publication.
+
 The Codex client bounds its wait at each shutdown step and returns an `AppServerExit` report after the direct child exits. If exit stays uncertain, it retains the original process handle and blocks reconnect until that process can be cleaned up. The result covers the client-owned App Server process. Safe specialist execution still requires independent descendant termination verification and an isolated workspace before a real worker is connected.
 
 The focused shutdown, Codex planning, and Project Manager workflow run passed all 35 tests at their repository paths. The full non-live regression in an isolated tree with identical application and test files passed **493 tests with 0 failures and 1 opt-in live planning test skipped**. Local subprocess fixtures covered graceful and forced exit, and simulated failures covered unconfirmed exit, repeated cleanup, cancellation, and reconnect prevention.
+
+## Phase 8 claim-scoped workspaces
+
+The scheduler verifies the current assignment and prepares a private directory before dispatch. Paths are scoped to the project and an opaque name derived from the claim ID. Worker-visible paths and assignment representations omit the execution claim ID. Directory components are opened without following symbolic links and must belong to the service account with owner-only permissions. Sessions and runs recheck the workspace, active project and agent, and current claim. The scheduler retains a reservation when workspace preparation fails or shutdown interrupts dispatch. The attempt directory starts empty. Package and source materialization for real specialists remains a separate step.
+
+All 25 final focused workspace, ownership, and scheduler tests passed. A migrated-schema clone passed workspace allocation, agent-session binding, simulated finalization, and SQLite checks. The full non-live regression of the exact workspace files and the separate scope verifier passed **517 tests with 0 failures and 1 opt-in live planning test skipped**.
 
 ## Database and verification
 

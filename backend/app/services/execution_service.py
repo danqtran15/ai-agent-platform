@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,8 +19,12 @@ from backend.app.models.enums import (
     TaskRunStatus,
     SessionStatus,
     ActivityLevel,
+    ProjectStatus,
 )
+from backend.app.services.claim_service import TaskAssignment
 from backend.app.services.workspace_service import (
+    create_attempt_workspace,
+    validate_attempt_workspace,
     validate_project_workspace,
 )
 from backend.app.services.task_service import get_task_for_update
@@ -52,11 +58,47 @@ async def require_execution_claim(
     return claim
 
 
+async def require_active_worker_project(session: AsyncSession, claim: WorkerClaim) -> Project:
+    if not settings.automatic_execution_enabled:
+        raise ExecutionError("Automatic execution is disabled")
+    project = await session.get(Project, claim.project_id, populate_existing=True)
+    agent = await session.get(Agent, claim.agent_id, populate_existing=True)
+    if project is None or project.status != ProjectStatus.ACTIVE or agent is None or not agent.enabled:
+        raise ExecutionError("The project or assigned agent is inactive")
+    validate_project_workspace(project.id, project.workspace_path)
+    return project
+
+
+async def require_worker_assignment(
+    session: AsyncSession, assignment: TaskAssignment,
+) -> tuple[WorkerClaim, Project]:
+    task = await get_task_for_update(session, assignment.project_id, assignment.task_id)
+    if (
+        task is None
+        or task.status != TaskStatus.RUNNING
+        or task.attempt_count != assignment.attempt_number
+        or task.assigned_agent_id != assignment.agent_id
+    ):
+        raise ExecutionError("Worker assignment is no longer current")
+
+    claim = await require_execution_claim(session, task, assignment.claim_id)
+    if claim is None or claim.worker_id != assignment.worker_id:
+        raise ExecutionError("Worker identity does not match the current claim")
+    return claim, await require_active_worker_project(session, claim)
+
+
+async def prepare_worker_workspace(session: AsyncSession, assignment: TaskAssignment) -> Path:
+    claim, project = await require_worker_assignment(session, assignment)
+    return create_attempt_workspace(project.id, claim.id)
+
+
 async def register_agent_session(
     session: AsyncSession,
     project_id: str,
     agent_id: str,
     codex_thread_id: str,
+    *,
+    assignment: TaskAssignment | None = None,
 ) -> AgentSession:
     project = await session.get(Project, project_id)
     agent = await session.get(Agent, agent_id)
@@ -75,10 +117,16 @@ async def register_agent_session(
     if not codex_thread_id.strip():
         raise ExecutionError("Codex thread ID is required")
 
-    validate_project_workspace(
-        project_id,
-        project.workspace_path,
-    )
+    workspace_path = project.workspace_path
+    if assignment is None:
+        validate_project_workspace(project_id, workspace_path)
+    else:
+        if assignment.project_id != project_id or assignment.agent_id != agent_id:
+            raise ExecutionError("Worker assignment does not match the agent session")
+        if assignment.workspace_path is None:
+            raise ExecutionError("Worker workspace must be prepared before session registration")
+        claim, _ = await require_worker_assignment(session, assignment)
+        workspace_path = str(validate_attempt_workspace(project_id, claim.id, assignment.workspace_path))
 
     existing = await session.scalar(
         select(AgentSession).where(
@@ -103,13 +151,16 @@ async def register_agent_session(
                 "Session is no longer available"
             )
 
+        if existing.workspace_path != workspace_path:
+            raise ExecutionError("Codex thread is assigned to another workspace")
+
         return existing
 
     agent_session = AgentSession(
         project_id=project_id,
         agent_id=agent_id,
         codex_thread_id=codex_thread_id,
-        workspace_path=project.workspace_path,
+        workspace_path=workspace_path,
         status=SessionStatus.IDLE,
     )
 
@@ -144,8 +195,8 @@ async def create_task_run(
         raise ExecutionError("Invalid attempt number")
 
     claim = await require_execution_claim(session, task, claim_id)
-    if claim is not None and not settings.automatic_execution_enabled:
-        raise ExecutionError("Automatic execution is disabled")
+    if claim is not None:
+        await require_active_worker_project(session, claim)
 
     agent_session = await session.get(
         AgentSession, session_id, populate_existing=True,
@@ -164,6 +215,9 @@ async def create_task_run(
 
     if agent_session.status != SessionStatus.IDLE:
         raise ExecutionError("Agent session is not idle")
+
+    if claim is not None:
+        validate_attempt_workspace(project_id, claim.id, agent_session.workspace_path)
 
     existing = await session.scalar(
         select(TaskRun).where(

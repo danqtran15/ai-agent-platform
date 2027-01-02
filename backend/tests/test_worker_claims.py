@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 
 import pytest
 from sqlalchemy import select
@@ -9,7 +10,12 @@ from backend.app.models import ActivityLog, Agent, AgentSession, Task, TaskRun, 
 from backend.app.models.enums import AgentRole, SessionStatus, TaskRunStatus, TaskStatus
 from backend.app.services.claim_service import ClaimError, claim_next_task, claim_next_task_for_worker
 from backend.app.services.dependency_service import DependencyError, add_dependency
-from backend.app.services.execution_service import ExecutionError, create_task_run, register_agent_session
+from backend.app.services.execution_service import (
+    ExecutionError,
+    create_task_run,
+    prepare_worker_workspace,
+    register_agent_session,
+)
 from backend.app.services.recovery_service import RecoveryState, recover_interrupted_task
 from backend.app.services.result_service import ExecutionOutcome, finalize_execution
 from backend.app.services.retry_service import release_due_retries
@@ -38,8 +44,10 @@ async def claim_task(sessions, worker_id):
 
 async def register_session(sessions, assignment, thread_id):
     async with sessions() as session:
+        workspace = await prepare_worker_workspace(session, assignment)
         record = await register_agent_session(
             session, assignment.project_id, assignment.agent_id, thread_id,
+            assignment=replace(assignment, workspace_path=workspace),
         )
         await session.commit()
         return record.id

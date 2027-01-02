@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from sqlalchemy import select, func, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +29,7 @@ class TaskAssignment:
     title: str
     worker_id: str
     claim_id: str = field(repr=False)
+    workspace_path: Path | None = field(default=None, repr=False)
 
 
 async def count_running_tasks(

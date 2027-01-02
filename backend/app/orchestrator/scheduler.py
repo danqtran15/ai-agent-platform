@@ -1,7 +1,7 @@
 import asyncio
 import logging
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from collections.abc import Awaitable, Callable
 
 from sqlalchemy.ext.asyncio import (
@@ -17,6 +17,7 @@ from backend.app.services.claim_service import (
     TaskAssignment as TaskAssignment,
     claim_next_task_for_worker,
 )
+from backend.app.services.execution_service import prepare_worker_workspace
 
 from backend.app.services.retry_service import (
     release_due_retries,
@@ -114,6 +115,14 @@ class Scheduler:
         self,
         assignment: TaskAssignment,
     ):
+        async with self.session_factory() as session:
+            workspace = await prepare_worker_workspace(session, assignment)
+        assignment = replace(assignment, workspace_path=workspace)
+
+        if self._stop_event.is_set() or not settings.automatic_execution_enabled:
+            logger.warning("Claim retained before worker dispatch: %s", assignment.task_id)
+            return
+
         logger.info(
             "Worker started: %s attempt %s",
             assignment.task_id,
