@@ -77,6 +77,8 @@ their database reservations remain intact.
 A shutdown timeout does not prove that a worker or
 external process has terminated.
 
+The Codex client closes App Server stdin first, then uses bounded waits around termination and forced termination of its direct child. If exit remains unconfirmed, the client keeps that process handle for a later cleanup attempt. A reconnect must finish cleanup of the earlier process first. An `AppServerExit` report covers the direct child. Specialist execution still requires independent verification for descendants.
+
 ## Failure handling
 
 Worker exceptions are logged.

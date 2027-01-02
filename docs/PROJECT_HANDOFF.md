@@ -19,7 +19,7 @@ Planning, clarification, and delegation live in `backend/app/orchestrator/`. Tas
 | --- | --- |
 | 1–6 | Complete. These phases established infrastructure, core persistence and Codex connectivity, project and task management, execution controls, recovery, and the scheduler. |
 | 7 · Project Manager and planning orchestration | Complete. All 11 milestones are verified. |
-| 8 · Safe specialist execution | In progress. Worker ownership is verified. Isolated workspaces, termination verification, and tested crash recovery remain in progress. |
+| 8 · Safe specialist execution | In progress. Worker ownership and App Server direct-child shutdown are verified. Isolated workspaces, descendant termination, and worker crash recovery remain open. |
 | 9 · Multi-agent collaboration and quality control | Structured handoffs, stable task artifacts, controlled Git integration, independent review, and bounded corrective work. |
 | 10 · Backend API and frontend command center | Authenticated, project-scoped controls and a responsive project dashboard. |
 | 11 · Observability, operations, and administration | Usage and cost tracking, logs, health, notifications, permissions, and resource controls. |
@@ -56,15 +56,25 @@ The integration test passed at its repository path. The Phase 7.11 full non-live
 
 ## Phase 8 worker ownership
 
+Commit `2d49199` published the worker ownership and task-state fencing checkpoint. GitHub `main` and both local references were verified at that commit after the push.
+
 The scheduler reserves a task and persists its worker claim in one transaction. Run creation and finalization require the current claim for scheduler-owned tasks. Later attempts cannot reuse an earlier claim or use the legacy unowned reservation path. Task transitions, reassignments, and dependency changes refresh task state after acquiring the write transaction. This closes the race where a session holding a stale task could change it after another session had already dispatched it.
 
-Alembic revision `c94d067ca4e1` adds `worker_claims` with a unique task-attempt pair and project-scoped foreign keys. Downgrade is blocked when claim records exist. An ignored, permission-restricted backup at `data/backups/platform_before_worker_claims_20270102T053935Z.db` was verified at revision `bcbad820ee70`. A copy with 21 records passed upgrade, schema comparison, empty downgrade, re-upgrade, rollback after an injected DDL failure, foreign-key and uniqueness checks, and compatibility with both existing and owned runs. The actual platform database requires explicit migration authorization before applying this revision.
+Alembic revision `c94d067ca4e1` adds `worker_claims` with a unique task-attempt pair and project-scoped foreign keys. Downgrade is blocked when claim records exist. An ignored, permission-restricted backup at `data/backups/platform_before_worker_claims_20270102T053935Z.db` was verified at revision `bcbad820ee70`. A copy with 21 records passed upgrade, schema comparison, empty downgrade, re-upgrade, rollback after an injected DDL failure, foreign-key and uniqueness checks, and compatibility with both existing and owned runs. The user authorized applying this revision to the actual platform database after verification.
 
 The focused worker-ownership, task lifecycle, and dependency run passed all 37 tests. The full non-live regression passed **488 tests with 0 failures and 1 opt-in live planning test skipped**. An earlier scheduler test disabled execution when the worker callback began. It now disables execution after the run is committed so it verifies that finalization remains possible. Separate coverage verifies that disabling execution before run creation rejects the start.
 
+## Phase 8 App Server shutdown
+
+The Codex client bounds its wait at each shutdown step and returns an `AppServerExit` report after the direct child exits. If exit stays uncertain, it retains the original process handle and blocks reconnect until that process can be cleaned up. The result covers the client-owned App Server process. Safe specialist execution still requires independent descendant termination verification and an isolated workspace before a real worker is connected.
+
+The focused shutdown, Codex planning, and Project Manager workflow run passed all 35 tests at their repository paths. The full non-live regression in an isolated tree with identical application and test files passed **493 tests with 0 failures and 1 opt-in live planning test skipped**. Local subprocess fixtures covered graceful and forced exit, and simulated failures covered unconfirmed exit, repeated cleanup, cancellation, and reconnect prevention.
+
 ## Database and verification
 
-The platform database is `data/platform.db` at Alembic revision `bcbad820ee70`. A read-only inspection found valid integrity, zero foreign-key violations, 11 application tables, 126 application columns, and zero application records. On an isolated SQLite backup of that database, `alembic check` reported no new upgrade operations and the backend connection set `foreign_keys=ON`, `journal_mode=WAL`, `synchronous=FULL`, and `busy_timeout=5000`. The pre-clarification backup at `~/development/backups/database/platform_before_clarification_20270101_220818_764261.db` passed read-only integrity and foreign-key checks at revision `34b9cc2e82fa`.
+The platform database is `data/platform.db` at Alembic revision `c94d067ca4e1`. Immediately before applying the migration, the platform passed integrity and foreign-key checks and had no active executions. The verified pre-apply backup is `data/backups/platform_before_apply_worker_claims_20270102T142645Z.db`. The transactional upgrade preserved all 11 previous application tables and their zero records and added the empty `worker_claims` table. Post-upgrade checks found valid integrity, zero foreign-key violations, and no schema drift. The backend connection set `foreign_keys=ON`, `journal_mode=WAL`, `synchronous=FULL`, and `busy_timeout=5000`. The pre-clarification backup at `~/development/backups/database/platform_before_clarification_20270101_220818_764261.db` passed read-only integrity and foreign-key checks at revision `34b9cc2e82fa`.
+
+After the platform migration, 15 selected worker, scheduler, and workflow tests passed. A clone of the migrated platform database also passed the disabled-claim check, simulated owned run creation and finalization, and SQLite integrity checks. Automatic execution was enabled solely inside the isolated smoke-test process. The platform setting remains disabled.
 
 For future SQLite table rebuilds, use the transactional migration path in `migrations/env.py` with `alembic -x sqlite_batch=true upgrade REVISION`. Review check constraints explicitly and complete the isolated migration verification in `AGENTS.md` before requesting authorization for the platform database.
 
@@ -96,4 +106,4 @@ Commit 31 was verified with 463 passed and 1 skipped, including all 46 original 
 ## Resume development
 
 1. Verify the host and repository, inspect `git status --short --branch`, and read this checkpoint. Commit and publish verified checkpoints under the standing authorization, then verify synchronization.
-2. Begin Phase 8. Inspect scheduler ownership, task claiming, process termination, and workspace isolation before connecting real specialist workers. Preserve the automatic execution gate until the required safeguards are verified and the user authorizes enabling it. Any live Codex call requires explicit authorization.
+2. Continue Phase 8 with claim-scoped workspace preparation, descendant termination verification, and crash recovery before connecting real specialist workers. Preserve the automatic execution gate until the required safeguards are verified and the user authorizes enabling it. Any live Codex call requires explicit authorization.

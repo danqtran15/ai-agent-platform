@@ -1,14 +1,55 @@
 import asyncio
 import json
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
+STDIN_CLOSE_TIMEOUT = 2
+APP_SERVER_STOP_TIMEOUT = 5
+
 
 class CodexError(Exception):
     """Base exception for Codex communication errors."""
+
+
+@dataclass(frozen=True)
+class AppServerExit:
+    """Observed exit of the client-owned App Server process."""
+
+    pid: int
+    returncode: int
+
+
+async def stop_app_server(process: asyncio.subprocess.Process) -> int:
+    if process.returncode is not None:
+        return process.returncode
+
+    if process.stdin is not None:
+        try:
+            process.stdin.close()
+            await asyncio.wait_for(process.stdin.wait_closed(), timeout=STDIN_CLOSE_TIMEOUT)
+        except (OSError, TimeoutError):
+            pass
+
+    for signal_process in (None, process.terminate, process.kill):
+        if process.returncode is not None:
+            return process.returncode
+        if signal_process is not None:
+            try:
+                signal_process()
+            except ProcessLookupError:
+                pass
+        try:
+            return await asyncio.wait_for(process.wait(), timeout=APP_SERVER_STOP_TIMEOUT)
+        except TimeoutError:
+            pass
+
+    if process.returncode is not None:
+        return process.returncode
+    raise CodexError(f"App Server process {process.pid} exit is unconfirmed")
 
 
 def select_structured_response(messages: dict) -> str:
@@ -55,49 +96,54 @@ class CodexClient:
         self._request_id = 0
         self._pending = {}
         self._write_lock = asyncio.Lock()
+        self._lifecycle_lock = asyncio.Lock()
 
         self.events = asyncio.Queue()
         self.connected = False
         self.server_info = {}
 
     async def connect(self):
-        if self.connected:
-            return self.server_info
+        async with self._lifecycle_lock:
+            if self.connected:
+                return self.server_info
 
-        self.process = await asyncio.create_subprocess_exec(
-            self.executable,
-            "app-server",
-            "--listen",
-            "stdio://",
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            limit=16 * 1024 * 1024,
-        )
+            if self.process is not None:
+                await self._disconnect()
 
-        self.reader_task = asyncio.create_task(
-            self._read_messages()
-        )
-
-        try:
-            self.server_info = await self.request(
-                "initialize",
-                {
-                    "clientInfo": {
-                        "name": "ai-agent-platform",
-                        "title": "AI Dev Command Center",
-                        "version": "0.1.0",
-                    }
-                },
+            self.process = await asyncio.create_subprocess_exec(
+                self.executable,
+                "app-server",
+                "--listen",
+                "stdio://",
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                limit=16 * 1024 * 1024,
             )
 
-            await self._send({"method": "initialized"})
+            self.reader_task = asyncio.create_task(
+                self._read_messages()
+            )
 
-            self.connected = True
-            return self.server_info
+            try:
+                self.server_info = await self.request(
+                    "initialize",
+                    {
+                        "clientInfo": {
+                            "name": "ai-agent-platform",
+                            "title": "AI Dev Command Center",
+                            "version": "0.1.0",
+                        }
+                    },
+                )
 
-        except BaseException:
-            await self.disconnect()
-            raise
+                await self._send({"method": "initialized"})
+
+                self.connected = True
+                return self.server_info
+
+            except BaseException:
+                await self._disconnect()
+                raise
 
     async def _send(self, message: dict):
         if not self.process or self.process.returncode is not None:
@@ -209,60 +255,28 @@ class CodexClient:
 
         return result["thread"]
 
-    async def disconnect(self):
+    async def disconnect(self) -> AppServerExit | None:
+        """Close a client and report the exit observed for its direct child."""
+        async with self._lifecycle_lock:
+            return await self._disconnect()
+
+    async def _disconnect(self) -> AppServerExit | None:
         self.connected = False
-
-        if self.process and self.process.returncode is None:
-            # First attempt a graceful shutdown using EOF.
-            if self.process.stdin:
-                self.process.stdin.close()
-
-                try:
-                    await asyncio.wait_for(
-                        self.process.stdin.wait_closed(),
-                        timeout=2,
-                    )
-                except (OSError, asyncio.TimeoutError):
-                    pass
-
-            try:
-                await asyncio.wait_for(
-                    self.process.wait(),
-                    timeout=5,
-                )
-
-            except asyncio.TimeoutError:
-                # Fall back to terminating the process.
-                try:
-                    self.process.terminate()
-                except ProcessLookupError:
-                    pass
-
-                try:
-                    await asyncio.wait_for(
-                        self.process.wait(),
-                        timeout=5,
-                    )
-
-                except asyncio.TimeoutError:
-                    try:
-                        self.process.kill()
-                    except ProcessLookupError:
-                        pass
-
-                    await self.process.wait()
+        exit_status = None
+        process = self.process
+        if process is not None:
+            # Keep the handle attached if exit cannot be verified or this wait
+            # is interrupted. Subsequent cleanup can retry this exact process.
+            exit_status = AppServerExit(process.pid, await stop_app_server(process))
 
         if self.reader_task:
             self.reader_task.cancel()
-
-            await asyncio.gather(
-                self.reader_task,
-                return_exceptions=True,
-            )
+            await asyncio.gather(self.reader_task, return_exceptions=True)
 
         self.process = None
         self.reader_task = None
         self.events = asyncio.Queue()
+        return exit_status
 
     async def __aenter__(self):
         await self.connect()
