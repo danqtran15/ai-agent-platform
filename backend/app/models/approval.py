@@ -1,6 +1,8 @@
 from datetime import datetime
 
 from sqlalchemy import (
+    CheckConstraint,
+    UniqueConstraint,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -25,6 +27,33 @@ class Approval(Base):
     __tablename__ = "approvals"
 
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "plan_id"],
+            ["project_plans.project_id", "project_plans.id"],
+            name="fk_approval_project_plan",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "plan_id",
+            "plan_question_reference",
+            name="uq_approval_plan_question",
+        ),
+        CheckConstraint(
+            "(plan_id IS NULL AND plan_question_reference IS NULL) "
+            "OR (plan_id IS NOT NULL "
+            "AND plan_question_reference IS NOT NULL "
+            "AND length(plan_question_reference) BETWEEN 1 AND 50)",
+            name="ck_approval_plan_reference_pair",
+        ),
+        CheckConstraint(
+            "plan_id IS NULL OR task_id IS NULL",
+            name="ck_approval_plan_task_isolation",
+        ),
+        CheckConstraint(
+            "plan_id IS NULL "
+            "OR status IN ('pending', 'answered', 'cancelled')",
+            name="ck_approval_plan_status",
+        ),
         ForeignKeyConstraint(
             ["project_id", "requested_by_agent_id"],
             ["agents.project_id", "agents.id"],
@@ -55,6 +84,16 @@ class Approval(Base):
 
     task_id: Mapped[str | None] = mapped_column(
         String(36), nullable=True, index=True,
+    )
+
+    plan_id: Mapped[str | None] = mapped_column(
+        String(36),
+        nullable=True,
+    )
+
+    plan_question_reference: Mapped[str | None] = mapped_column(
+        String(50),
+        nullable=True,
     )
 
     approval_type: Mapped[ApprovalType] = mapped_column(
